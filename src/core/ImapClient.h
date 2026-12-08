@@ -133,6 +133,7 @@ private:
     bool m_plaintext = false;
     int m_timeoutMs = 60000;
     std::function<void(const QByteArray &line)> m_greeting; // set until the greeting arrives
+    std::function<void(bool ok, const QString &error)> m_openDone; // open()'s done, until it is called
 };
 
 } // namespace zmail

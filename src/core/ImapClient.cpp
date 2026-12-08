@@ -2,6 +2,7 @@
 
 #include "Limits.h"
 
+#include <algorithm>
 #include <utility>
 #include <QSslSocket>
 #include <QTimer>
@@ -260,6 +261,9 @@ void ImapClient::open(const QString &host, int port, const QString &user, const 
             d(ok, err);
         }
     };
+    // fail() finishes the open with its own reason (an oversized greeting, a
+    // timeout), whatever stage the open has reached.
+    m_openDone = finish;
     const QByteArray login = "LOGIN " + quote(user) + ' ' + quote(password);
     m_greeting = [this, finish, login](const QByteArray &line) {
         if (!line.startsWith("* OK") && !line.startsWith("* PREAUTH")) {
@@ -307,6 +311,7 @@ void ImapClient::open(const QString &host, int port, const QString &user, const 
 void ImapClient::close()
 {
     m_greeting = nullptr;
+    m_openDone = nullptr;
     m_timer->stop();
     if (m_socket) {
         QSslSocket *s = m_socket;
@@ -351,6 +356,13 @@ void ImapClient::fail(const QString &reason)
     s->deleteLater();
     m_greeting = nullptr;
     m_timer->stop();
+    // An open still under way ends with the real reason, before a LOGIN or
+    // CAPABILITY callback could word it as a sign-in failure (finish runs
+    // once, so their later call does nothing, and so does this one once the
+    // open has finished).
+    if (const auto openDone = std::exchange(m_openDone, nullptr)) {
+        openDone(false, reason);
+    }
     const auto queue = std::exchange(m_queue, {});
     const Pending current = std::exchange(m_current, {});
     m_inFlight = false;
@@ -473,15 +485,34 @@ void ImapClient::onReadyRead()
     if (!m_socket) {
         return;
     }
+    const qsizetype before = m_buffer.size();
     m_buffer += m_socket->readAll();
+    if (m_buffer.size() > before && m_timer->isActive()) {
+        // Bytes arriving are progress: a large literal on a slow link must not
+        // time out just because its response isn't complete yet.
+        m_timer->start(m_timeoutMs);
+    }
+    auto tooLarge = [this] {
+        // A literal or line no real message needs: don't keep buffering it.
+        m_buffer.clear();
+        fail(tr("The IMAP server sent a response larger than %1 MB, so zmail closed the connection.")
+                 .arg(limits::kImapMaxResponseBytes / 1'000'000));
+    };
+    // Every response ends in CRLF, and the loop below has already taken each
+    // complete one. If the new bytes (and the byte before them, for a CRLF
+    // split across reads) hold no CRLF, nothing new can be complete: skip the
+    // rescan, which on one endless line would make the work quadratic.
+    if (m_buffer.indexOf("\r\n", std::max<qsizetype>(0, before - 1)) < 0) {
+        if (m_buffer.size() > limits::kImapMaxResponseBytes) {
+            tooLarge();
+        }
+        return;
+    }
     QPointer<ImapClient> self(this);
     while (self && m_socket) {
         const qsizetype n = responseLength(m_buffer, limits::kImapMaxResponseBytes);
         if (n < 0) {
-            // A literal or line no real message needs: don't keep buffering it.
-            m_buffer.clear();
-            fail(tr("The IMAP server sent a response larger than %1 MB, so zmail closed the connection.")
-                     .arg(limits::kImapMaxResponseBytes / 1'000'000));
+            tooLarge();
             return;
         }
         if (n == 0) {

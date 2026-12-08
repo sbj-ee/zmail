@@ -86,7 +86,11 @@ public:
     void setSelected(const QString &mailbox) { m_selected = mailbox; }
 
     // Parse helpers, public for tests.
-    static bool parseValues(const QByteArray &data, int &pos, QList<ImapValue> &out, int depth = 0);
+    static bool parseValues(const QByteArray &data, qsizetype &pos, QList<ImapValue> &out, int depth = 0);
+    // Bytes of the first complete response in buf (its line and any literals
+    // it announces), 0 if more is needed, or -1 if it is, or announces, more
+    // than maxBytes.
+    static qsizetype responseLength(const QByteArray &buf, qint64 maxBytes);
     static QByteArray quote(const QString &s);              // "..." with \ and " escaped
     static QString decodeMailboxName(const QByteArray &utf7); // modified UTF-7 (RFC 3501 5.1.3)
     static QByteArray encodeMailboxName(const QString &name);
@@ -107,7 +111,6 @@ private:
         bool hasLiteral = false;
     };
     void onReadyRead();
-    bool takeResponse(QByteArray &out); // one complete response (line + literals)
     void handleResponse(const QByteArray &resp);
     void submit(Pending p);
     void sendNext();

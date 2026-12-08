@@ -9,6 +9,7 @@ libFuzzer harnesses for the code that reads untrusted input:
 | `fuzz_htmlsanitizer` | HTML: `html::sanitize` |
 | `fuzz_calendarinvite` | iCalendar text: `CalendarInvite::parse` |
 | `fuzz_searchquery` | search box text: `SearchQuery`, run against a real FTS5 table |
+| `fuzz_imapresponse` | bytes from an IMAP server: `ImapClient::responseLength` framing, then `parseValues` |
 
 Build with clang, ASan and UBSan:
 

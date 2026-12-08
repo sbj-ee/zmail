@@ -1,0 +1,4 @@
+* 3 FETCH (UID 17 X-GM-MSGID 1278455344230334865 X-GM-LABELS ("\\Important" Receipts "Caf&AOk-") FLAGS (\Seen) BODY[HEADER.FIELDS (SUBJECT)] {21}
+Subject: hi (there)
+)
+A1 OK FETCH done

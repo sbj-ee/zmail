@@ -1,0 +1,5 @@
+* LIST (\HasNoChildren) "/" "INBOX"
+* LIST (\Noselect \HasChildren) "/" "[Gmail]"
+* 4 EXISTS
+* 2 EXPUNGE
++ idling

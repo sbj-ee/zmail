@@ -154,7 +154,7 @@ jobs:
         run: |
           mkdir -p fuzz-out
           status=0
-          for f in rawmime messageparser htmlsanitizer calendarinvite searchquery; do
+          for f in rawmime messageparser htmlsanitizer calendarinvite searchquery imapresponse; do
             mkdir -p "fuzz-out/corpus-$f"
             echo "::group::fuzz_$f"
             build/fuzz/fuzz_$f -max_total_time=60 -timeout=20 -rss_limit_mb=4096 \

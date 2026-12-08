@@ -1,5 +1,8 @@
 #include "ImapClient.h"
 
+#include "Limits.h"
+
+#include <algorithm>
 #include <utility>
 #include <QSslSocket>
 #include <QTimer>
@@ -144,7 +147,7 @@ QByteArray ImapClient::encodeMailboxName(const QString &name)
     return out;
 }
 
-bool ImapClient::parseValues(const QByteArray &d, int &pos, QList<ImapValue> &out, int depth)
+bool ImapClient::parseValues(const QByteArray &d, qsizetype &pos, QList<ImapValue> &out, int depth)
 {
     if (depth > 50) {
         return false;
@@ -181,7 +184,7 @@ bool ImapClient::parseValues(const QByteArray &d, int &pos, QList<ImapValue> &ou
             ++pos;
             out.append(v);
         } else if (c == '{') {
-            const int close = d.indexOf('}', pos);
+            const qsizetype close = d.indexOf('}', pos);
             if (close < 0) {
                 return false;
             }
@@ -190,12 +193,14 @@ bool ImapClient::parseValues(const QByteArray &d, int &pos, QList<ImapValue> &ou
                 n.chop(1);
             }
             bool ok = false;
-            const int len = n.toInt(&ok);
-            int start = close + 1;
+            const qint64 len = n.toLongLong(&ok);
+            qsizetype start = close + 1;
             if (d.mid(start, 2) == "\r\n") {
                 start += 2;
             }
-            if (!ok || len < 0 || start + len > d.size()) {
+            // len comes from the server: compare without adding, so a huge
+            // count can't overflow past the end of the data.
+            if (!ok || len < 0 || len > d.size() - start) {
                 return false;
             }
             ImapValue v;
@@ -210,7 +215,7 @@ bool ImapClient::parseValues(const QByteArray &d, int &pos, QList<ImapValue> &ou
                 const char a = d.at(pos);
                 if (a == '[') {
                     // A section or response code, spaces and parentheses included.
-                    const int close = d.indexOf(']', pos);
+                    const qsizetype close = d.indexOf(']', pos);
                     if (close < 0) {
                         v.text.append(d.mid(pos));
                         pos = d.size();
@@ -256,6 +261,9 @@ void ImapClient::open(const QString &host, int port, const QString &user, const 
             d(ok, err);
         }
     };
+    // fail() finishes the open with its own reason (an oversized greeting, a
+    // timeout), whatever stage the open has reached.
+    m_openDone = finish;
     const QByteArray login = "LOGIN " + quote(user) + ' ' + quote(password);
     m_greeting = [this, finish, login](const QByteArray &line) {
         if (!line.startsWith("* OK") && !line.startsWith("* PREAUTH")) {
@@ -303,6 +311,7 @@ void ImapClient::open(const QString &host, int port, const QString &user, const 
 void ImapClient::close()
 {
     m_greeting = nullptr;
+    m_openDone = nullptr;
     m_timer->stop();
     if (m_socket) {
         QSslSocket *s = m_socket;
@@ -347,6 +356,13 @@ void ImapClient::fail(const QString &reason)
     s->deleteLater();
     m_greeting = nullptr;
     m_timer->stop();
+    // An open still under way ends with the real reason, before a LOGIN or
+    // CAPABILITY callback could word it as a sign-in failure (finish runs
+    // once, so their later call does nothing, and so does this one once the
+    // open has finished).
+    if (const auto openDone = std::exchange(m_openDone, nullptr)) {
+        openDone(false, reason);
+    }
     const auto queue = std::exchange(m_queue, {});
     const Pending current = std::exchange(m_current, {});
     m_inFlight = false;
@@ -425,34 +441,42 @@ void ImapClient::sendNext()
     m_timer->start(m_timeoutMs);
 }
 
-bool ImapClient::takeResponse(QByteArray &out)
+qsizetype ImapClient::responseLength(const QByteArray &buf, qint64 maxBytes)
 {
-    int p = 0;
+    qsizetype p = 0;
     for (;;) {
-        const int crlf = m_buffer.indexOf("\r\n", p);
+        const qsizetype crlf = buf.indexOf("\r\n", p);
         if (crlf < 0) {
-            return false;
+            return buf.size() > maxBytes ? -1 : 0;
         }
-        const QByteArray line = m_buffer.mid(p, crlf - p);
+        if (crlf + 2 > maxBytes) {
+            return -1;
+        }
+        const QByteArrayView line(buf.constData() + p, crlf - p);
         if (line.endsWith('}')) {
-            const int open = line.lastIndexOf('{');
-            QByteArray n = line.mid(open + 1, line.size() - open - 2);
-            if (n.endsWith('+')) {
-                n.chop(1);
-            }
-            bool ok = false;
-            const qint64 len = n.toLongLong(&ok);
-            if (open >= 0 && ok && len >= 0) {
-                if (m_buffer.size() < crlf + 2 + len) {
-                    return false;
+            if (const qsizetype open = line.lastIndexOf('{'); open >= 0) {
+                QByteArrayView n = line.sliced(open + 1, line.size() - open - 2);
+                if (n.endsWith('+')) {
+                    n.chop(1);
                 }
-                p = int(crlf + 2 + len);
-                continue;
+                bool ok = false;
+                const qint64 len = n.toLongLong(&ok);
+                if (ok && len >= 0) {
+                    // The count is the server's: check it against what is
+                    // left of the limit before adding, so it can't overflow.
+                    if (len > maxBytes - (crlf + 2)) {
+                        return -1;
+                    }
+                    const qsizetype end = crlf + 2 + qsizetype(len);
+                    if (buf.size() < end) {
+                        return 0;
+                    }
+                    p = end;
+                    continue;
+                }
             }
         }
-        out = m_buffer.left(crlf + 2);
-        m_buffer.remove(0, crlf + 2);
-        return true;
+        return crlf + 2;
     }
 }
 
@@ -461,10 +485,41 @@ void ImapClient::onReadyRead()
     if (!m_socket) {
         return;
     }
+    const qsizetype before = m_buffer.size();
     m_buffer += m_socket->readAll();
-    QByteArray resp;
+    if (m_buffer.size() > before && m_timer->isActive()) {
+        // Bytes arriving are progress: a large literal on a slow link must not
+        // time out just because its response isn't complete yet.
+        m_timer->start(m_timeoutMs);
+    }
+    auto tooLarge = [this] {
+        // A literal or line no real message needs: don't keep buffering it.
+        m_buffer.clear();
+        fail(tr("The IMAP server sent a response larger than %1 MB, so zmail closed the connection.")
+                 .arg(limits::kImapMaxResponseBytes / 1'000'000));
+    };
+    // Every response ends in CRLF, and the loop below has already taken each
+    // complete one. If the new bytes (and the byte before them, for a CRLF
+    // split across reads) hold no CRLF, nothing new can be complete: skip the
+    // rescan, which on one endless line would make the work quadratic.
+    if (m_buffer.indexOf("\r\n", std::max<qsizetype>(0, before - 1)) < 0) {
+        if (m_buffer.size() > limits::kImapMaxResponseBytes) {
+            tooLarge();
+        }
+        return;
+    }
     QPointer<ImapClient> self(this);
-    while (self && m_socket && takeResponse(resp)) {
+    while (self && m_socket) {
+        const qsizetype n = responseLength(m_buffer, limits::kImapMaxResponseBytes);
+        if (n < 0) {
+            tooLarge();
+            return;
+        }
+        if (n == 0) {
+            break;
+        }
+        const QByteArray resp = m_buffer.left(n);
+        m_buffer.remove(0, n);
         handleResponse(resp);
     }
 }
@@ -503,7 +558,7 @@ void ImapClient::handleResponse(const QByteArray &respIn)
     if (resp.startsWith("* ")) {
         ImapUntagged u;
         u.raw = resp.left(resp.indexOf("\r\n") >= 0 ? resp.indexOf("\r\n") : resp.size());
-        int pos = 2;
+        qsizetype pos = 2;
         parseValues(resp, pos, u.values);
         if (!u.values.isEmpty()) {
             bool numeric = false;

@@ -9,6 +9,32 @@ published by `.github/workflows/release.yml` and signed with minisign (see
 status paragraph and on the
 [GitHub Releases](https://github.com/sbj-ee/zmail/releases) page.
 
+## 1.1.3 - 2026-12-08
+
+- IMAP: a literal count from the server near 2^31 overflowed the response
+  parser and sent it reading before the start of the response (a crash, or an
+  out-of-bounds read in release builds). Literal lengths are now 64-bit and
+  checked against what is left of the data without adding to them first.
+- IMAP: one response is capped at `limits::kImapMaxResponseBytes` (twice
+  Gmail's 50 MB receive limit). A server that announces a larger literal, or
+  sends a longer line, has the connection closed at once instead of zmail
+  buffering whatever it sends.
+- IMAP: bytes arriving now count as progress, so a large message on a slow
+  link no longer fails with "stopped answering" while it is still downloading.
+- IMAP: a line with no end is no longer rescanned from the start on every
+  read (quadratic work before the cap closed the connection): a read with no
+  CRLF in it is only checked against the cap.
+- IMAP: a connection that fails while it is opening (an oversized greeting, a
+  timeout during sign-in) now finishes the open with the real reason. Before,
+  an oversized greeting never called back, and a failure during LOGIN read as
+  "IMAP sign-in failed".
+- Fuzzing: new `fuzz_imapresponse` harness for `ImapClient::responseLength`
+  (the response framing, split out of `takeResponse`) and `parseValues`, with
+  a seed corpus, in CI alongside the other five.
+- Tests: tst_imap covers huge literal counts, response framing under the cap,
+  a live connection closed by an oversized literal (during LOGIN and as the
+  greeting), and a slow literal dripped in over four timeouts' worth of time.
+
 ## 1.1.2 - 2026-10-31
 
 - Accessibility: screen readers now announce names, and descriptions where

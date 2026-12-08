@@ -31,6 +31,13 @@ inline constexpr std::int64_t kApiSendUploadMaxBytes = 36'700'160;
 // https://support.google.com/a/answer/1366776
 inline constexpr std::int64_t kReceiveLimitBytes = 50'000'000;
 
+// Largest single IMAP response zmail will buffer (a line plus the literals it
+// announces). The biggest legitimate one is a whole message, at most
+// kReceiveLimitBytes, so twice that leaves room for headers alongside it.
+// Anything over it is a broken or hostile server, and the connection is
+// closed rather than holding it in memory.
+inline constexpr std::int64_t kImapMaxResponseBytes = 2 * kReceiveLimitBytes;
+
 // Messages larger than this are fetched in stages (headers and text first,
 // attachments on demand) and streamed to disk rather than held in memory.
 inline constexpr std::int64_t kLargeMessageBytes = 5'000'000;

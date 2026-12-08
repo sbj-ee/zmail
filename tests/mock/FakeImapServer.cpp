@@ -272,7 +272,7 @@ void FakeImapServer::handle(Session *s, const QByteArray &line, const QByteArray
     }
     const int sp = line.indexOf(' ');
     const QByteArray tag = line.left(sp);
-    int pos = sp + 1;
+    qsizetype pos = sp + 1;
     QList<ImapValue> v;
     ImapClient::parseValues(line, pos, v);
     if (v.isEmpty()) {

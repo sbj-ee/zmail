@@ -17,7 +17,10 @@
 #include <QTimeZone>
 #include <QSignalSpy>
 #include <QStandardPaths>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTest>
+#include <QTimer>
 
 using namespace zmail;
 using zmail::test::FakeImapServer;
@@ -99,7 +102,7 @@ private slots:
     {
         const QByteArray resp = "* 3 FETCH (UID 17 X-GM-MSGID 1278455344230334865 X-GM-LABELS (\"\\\\Important\" Receipts "
                                 "\"Caf&AOk-\") FLAGS (\\Seen) BODY[HEADER.FIELDS (SUBJECT)] {21}\r\nSubject: hi (there)\r\n)";
-        int pos = 2;
+        qsizetype pos = 2;
         QList<ImapValue> v;
         QVERIFY(ImapClient::parseValues(resp, pos, v));
         QCOMPARE(v.size(), 3);
@@ -114,6 +117,164 @@ private slots:
         QCOMPARE(ImapClient::encodeMailboxName(QStringLiteral("Caf\u00e9 & co")), QByteArray("Caf&AOk- &- co"));
         QCOMPARE(ImapClient::decodeMailboxName("Caf&AOk- &- co"), QStringLiteral("Caf\u00e9 & co"));
         QCOMPARE(ImapClient::quote(QStringLiteral("a\"b\\c")), QByteArray("\"a\\\"b\\\\c\""));
+    }
+
+    void hugeLiteralCountIsRejected()
+    {
+        // A literal count near INT_MAX once overflowed start + len and sent
+        // the parser to a negative position (UBSan; out of bounds in release).
+        for (const QByteArray resp : {QByteArray("* 1 FETCH {2147483640} abc"),
+                                      QByteArray("* 1 FETCH {2147483640}\r\nabc"),
+                                      QByteArray("* 1 FETCH {9223372036854775807} abc"),
+                                      QByteArray("* 1 FETCH (BODY[] {99999999999999999999}\r\nx)")}) {
+            qsizetype pos = 2;
+            QList<ImapValue> v;
+            QVERIFY2(!ImapClient::parseValues(resp, pos, v), resp.constData());
+            QVERIFY(pos >= 0 && pos <= resp.size());
+        }
+        // A literal that does fit still parses.
+        qsizetype pos = 2;
+        QList<ImapValue> v;
+        QVERIFY(ImapClient::parseValues("* 1 FETCH (BODY[] {3}\r\nabc)", pos, v));
+        QCOMPARE(v.at(2).get("BODY[]")->text, QByteArray("abc"));
+    }
+
+    void responseFramingIsBounded()
+    {
+        const qint64 cap = 1000;
+        QCOMPARE(ImapClient::responseLength("* OK", cap), 0);                  // no CRLF yet
+        QCOMPARE(ImapClient::responseLength("* OK hi\r\n* 2 EXISTS\r\n", cap), 9); // first one only
+        const QByteArray lit = "* 1 FETCH (BODY[] {5}\r\nab\r\nc)\r\n";
+        QCOMPARE(ImapClient::responseLength(lit.left(lit.size() - 6), cap), 0); // literal still arriving
+        QCOMPARE(ImapClient::responseLength(lit, cap), lit.size());
+        QCOMPARE(ImapClient::responseLength("* 1 FETCH (BODY[] {5+}\r\nabcde)\r\n", cap), 32);
+        // Over the cap: announced (no data needed), overflowing, or a line that never ends.
+        QCOMPARE(ImapClient::responseLength("* 1 FETCH (BODY[] {990}\r\n", cap), -1);
+        QCOMPARE(ImapClient::responseLength("* 1 FETCH {9223372036854775807}\r\n", cap), -1);
+        QCOMPARE(ImapClient::responseLength(QByteArray(1001, 'x'), cap), -1);
+        QCOMPARE(ImapClient::responseLength(QByteArray(1000, 'x'), cap), 0);
+    }
+
+    void oversizedResponseClosesTheConnection_data()
+    {
+        QTest::addColumn<QByteArray>("greeting");
+        QTest::addColumn<QByteArray>("afterLogin");
+        QTest::newRow("during LOGIN") << QByteArray("* OK fake ready\r\n")
+                                      << QByteArray("* 1 FETCH (BODY[] {999999999999}\r\n");
+        // Before the greeting is even complete: open() must still finish.
+        QTest::newRow("as the greeting") << QByteArray("* OK {999999999999}\r\n") << QByteArray();
+    }
+
+    void oversizedResponseClosesTheConnection()
+    {
+        // A server announcing a literal far over the limit: the client drops
+        // the connection at once instead of waiting to buffer it all, and
+        // open() ends with that reason, not as a sign-in failure.
+        QFETCH(QByteArray, greeting);
+        QFETCH(QByteArray, afterLogin);
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        QPointer<QTcpSocket> peer;
+        connect(&server, &QTcpServer::newConnection, this, [&] {
+            peer = server.nextPendingConnection();
+            peer->write(greeting);
+            connect(peer, &QTcpSocket::readyRead, peer, [&] {
+                const QByteArray line = peer->readAll();
+                if (line.contains("LOGIN") && !afterLogin.isEmpty()) {
+                    peer->write(afterLogin);
+                }
+            });
+        });
+        ImapClient client;
+        client.setPlaintextForTests(true);
+        client.setTimeoutMs(5000);
+        QSignalSpy lost(&client, &ImapClient::connectionLost);
+        bool done = false;
+        bool ok = true;
+        QString error;
+        client.open(QStringLiteral("127.0.0.1"), server.serverPort(), QStringLiteral("a@example.com"), kFakePw,
+                    [&](bool o, const QString &e) {
+                        done = true;
+                        ok = o;
+                        error = e;
+                    });
+        QTRY_VERIFY_WITH_TIMEOUT(done, 5000);
+        QVERIFY(!ok);
+        QVERIFY2(error.startsWith(QLatin1String("The IMAP server sent a response larger than")), qPrintable(error));
+        QCOMPARE(lost.size(), 1);
+        QVERIFY(!client.isOpen());
+    }
+
+    void slowLiteralKeepsTheConnection()
+    {
+        // A literal that takes several timeouts' worth of time to arrive, a
+        // few bytes at a time with no CRLF in most pieces (and one CRLF split
+        // across two reads): arriving bytes are progress, so no timeout, and
+        // the response is still framed whole once its last CRLF lands.
+        const QByteArray body(600, 'm');
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        QPointer<QTcpSocket> peer;
+        QByteArray inbox;
+        QList<QByteArray> pieces;
+        QTimer drip;
+        drip.setInterval(50);
+        connect(&drip, &QTimer::timeout, this, [&] {
+            if (pieces.isEmpty() || !peer) {
+                drip.stop();
+                return;
+            }
+            peer->write(pieces.takeFirst());
+        });
+        connect(&server, &QTcpServer::newConnection, this, [&] {
+            peer = server.nextPendingConnection();
+            peer->write("* OK fake ready\r\n");
+            connect(peer, &QTcpSocket::readyRead, peer, [&] {
+                inbox += peer->readAll();
+                qsizetype crlf;
+                while ((crlf = inbox.indexOf("\r\n")) >= 0) {
+                    const QByteArray line = inbox.left(crlf);
+                    inbox.remove(0, crlf + 2);
+                    const QByteArray tag = line.left(line.indexOf(' '));
+                    if (line.contains("LOGIN")) {
+                        peer->write(tag + " OK logged in\r\n");
+                    } else if (line.contains("CAPABILITY")) {
+                        peer->write("* CAPABILITY IMAP4rev1\r\n" + tag + " OK done\r\n");
+                    } else if (line.contains("FETCH")) {
+                        pieces << "* 1 FETCH (UID 7 BODY[] {" + QByteArray::number(body.size()) + "}\r\n";
+                        for (qsizetype i = 0; i < body.size(); i += 30) {
+                            pieces << body.mid(i, 30);
+                        }
+                        pieces << ")\r" << "\n" + tag + " OK fetched\r\n";
+                        drip.start();
+                    }
+                }
+            });
+        });
+        ImapClient client;
+        client.setPlaintextForTests(true);
+        bool opened = false;
+        client.open(QStringLiteral("127.0.0.1"), server.serverPort(), QStringLiteral("a@example.com"), kFakePw,
+                    [&](bool o, const QString &e) {
+                        QVERIFY2(o, qPrintable(e));
+                        opened = true;
+                    });
+        QTRY_VERIFY_WITH_TIMEOUT(opened, 5000);
+        // 22 pieces at 50 ms is over a second: about four times the timeout.
+        client.setTimeoutMs(250);
+        bool fetched = false;
+        ImapClient::Reply reply;
+        client.command("UID FETCH 7 BODY[]", [&](const ImapClient::Reply &r) {
+            reply = r;
+            fetched = true;
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(fetched, 10000);
+        QVERIFY2(reply.ok, qPrintable(reply.text));
+        QCOMPARE(reply.untagged.size(), 1);
+        const ImapValue *b = reply.untagged.at(0).values.at(2).get("BODY[]");
+        QVERIFY(b);
+        QCOMPARE(b->text, body);
+        QVERIFY(client.isOpen());
     }
 
     void rawMimeMatchesTheApiShape()
@@ -145,7 +306,7 @@ private slots:
     {
         const QByteArray resp = "* 1 FETCH (UID 5 X-GM-MSGID 255 X-GM-THRID 4095 X-GM-LABELS (\"\\\\Important\" \"\\\\Sent\" "
                                 "Receipts) FLAGS (\\Flagged) INTERNALDATE \"12-Oct-2026 09:15:00 -0500\" RFC822.SIZE 1234)";
-        int pos = 2;
+        qsizetype pos = 2;
         QList<ImapValue> v;
         QVERIFY(ImapClient::parseValues(resp, pos, v));
         const CachedMessage m = ImapSyncEngine::messageFromFetch(v.at(2), QStringLiteral("INBOX"));

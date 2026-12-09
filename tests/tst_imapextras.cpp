@@ -121,12 +121,25 @@ private slots:
         e.sync->setBackoffScaleForTests(0.02); // 60 s -> ~1.2 s: long enough to look at, even on a busy CI box
         QSignalSpy errors(e.sync.get(), &SyncEngine::syncError);
         QSignalSpy idle(e.sync.get(), &SyncEngine::idle);
+        // Read the wait when the engine reports the refusal, the moment it
+        // starts the timer. Read later, after a polling QTRY, a busy CI box
+        // could find the ~1.2 s retry already gone (-1) and fail.
+        // lastLimit() too: it goes back to None once the retry gets in.
+        int retryAtError = -2;
+        Kind limitAtError = Kind::None;
+        connect(e.sync.get(), &SyncEngine::syncError, this, [&] {
+            if (retryAtError == -2) {
+                retryAtError = e.sync->retryInMs();
+                limitAtError = e.sync->lastLimit();
+            }
+        });
         e.sync->start();
-        QTRY_COMPARE(e.sync->lastLimit(), Kind::TooManyConnections);
-        QVERIFY(!errors.isEmpty());
-        QVERIFY(errors.last().first().toString().contains(QLatin1String("too many connections")));
-        QVERIFY(e.sync->retryInMs() > 0 && e.sync->retryInMs() <= 1440); // 60 s +-20%, scaled
-        QVERIFY(idle.wait(5000));                                       // then it gets in
+        QTRY_VERIFY(!errors.isEmpty());
+        QCOMPARE(limitAtError, Kind::TooManyConnections);
+        QVERIFY(errors.first().first().toString().contains(QLatin1String("too many connections")));
+        QVERIFY2(retryAtError > 0 && retryAtError <= 1440, qPrintable(QString::number(retryAtError))); // 60 s +-20%, scaled
+        // Then it gets in. Counted, not waited for: idle may already have come.
+        QTRY_VERIFY_WITH_TIMEOUT(!idle.isEmpty(), 5000);
         QCOMPARE(imap.refusedLogins, 1);
         QCOMPARE(imap.logins, 1);
         QCOMPARE(e.sync->lastLimit(), Kind::None);

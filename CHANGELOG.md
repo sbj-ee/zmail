@@ -9,6 +9,16 @@ published by `.github/workflows/release.yml` and signed with minisign (see
 status paragraph and on the
 [GitHub Releases](https://github.com/sbj-ee/zmail/releases) page.
 
+## 1.1.4 - 2026-12-09
+
+- Test: tst_imapextras `tooManyConnectionsBacksOffThenSyncs` failed now and
+  then on busy CI runners. It read the retry wait and the limit after a
+  polling wait, by which time the ~1.2 s (scaled) retry could already have
+  fired and succeeded, and it waited for an idle signal that could already
+  have come. It now records both when the engine reports the refusal, and
+  counts idle signals instead of waiting for a new one. No change to zmail
+  itself.
+
 ## 1.1.3 - 2026-12-08
 
 - IMAP: a literal count from the server near 2^31 overflowed the response

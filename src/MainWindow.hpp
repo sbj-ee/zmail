@@ -33,6 +33,7 @@ class MailSession;
 class RuleCommandRunner;
 }
 namespace zmail::ui {
+class ActivityEnvelope;
 class MessageListModel;
 class MessageFilterProxy;
 class NewMailSound;
@@ -355,6 +356,7 @@ private:
     QLabel *m_accountStatus = nullptr; // coloured \u25cf next to the account line
     QLabel *m_syncLabel = nullptr;
     QLabel *m_countLabel = nullptr;
+    zmail::ui::ActivityEnvelope *m_envelope = nullptr; // flies while mail is fetched or sent
     zmail::ui::MessageListModel *m_model = nullptr;
     zmail::ui::MessageFilterProxy *m_proxy = nullptr;
     QActionGroup *m_themeGroup = nullptr;

@@ -159,6 +159,7 @@ private:
     void fetchMetadata(const QStringList &ids, std::function<void(bool ok)> done, bool force = false);
     void drain();
     void setBusy(bool b, const QString &status = {});
+    void markBusy(bool b); // sets m_busy; emits busyChanged when it changes
     void reportError(const ApiError &e, const QString &what);
     void sendUntrash(const QString &id, const QStringList &before, const QJsonObject &trashedJson);
     QStringList userLabels(const QStringList &labels) const; // the ones that are folders

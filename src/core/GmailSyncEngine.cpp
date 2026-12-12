@@ -78,9 +78,17 @@ void GmailSyncEngine::setPollInterval(int ms)
     m_poll->setInterval(ms);
 }
 
+void GmailSyncEngine::markBusy(bool b)
+{
+    if (m_busy != b) {
+        m_busy = b;
+        emit busyChanged(b);
+    }
+}
+
 void GmailSyncEngine::setBusy(bool b, const QString &status)
 {
-    m_busy = b;
+    markBusy(b);
     if (!status.isEmpty()) {
         emit statusChanged(status);
     }
@@ -118,7 +126,7 @@ void GmailSyncEngine::stop()
     m_fetchQueue.clear();
     m_loadAllLabel.clear();
     m_loadingLabels.clear(); // their callbacks are dropped with the old generation
-    m_busy = false;
+    markBusy(false);
     m_labelsRefreshing = false;
     m_labelsRefreshAgain = false;
     if (m_junk) {
@@ -605,7 +613,7 @@ void GmailSyncEngine::pollNow(bool force)
         return;
     }
     m_lastPollMs = monoMs();
-    m_busy = true;
+    markBusy(true);
     auto run = std::make_shared<HistoryRun>();
     run->generation = m_generation;
     run->newestHistoryId = start;
@@ -619,7 +627,7 @@ void GmailSyncEngine::historyPage(qint64 start, const QString &pageToken, std::s
             return;
         }
         if (err.isError) {
-            m_busy = false;
+            markBusy(false);
             if (err.httpStatus == 404) {
                 // startHistoryId is too old (Gmail keeps roughly a week): start over.
                 const QString reason = tr("history too old");
@@ -711,7 +719,7 @@ void GmailSyncEngine::finishHistory(std::shared_ptr<HistoryRun> run)
             qCWarning(lcSync) << "History poll incomplete; will replay from" << m_cache->historyId();
         }
         auto finish = [this, run, fresh] {
-            m_busy = false;
+            markBusy(false);
             if (run->changed) {
                 emit messagesChanged();
                 run->labels.removeDuplicates();

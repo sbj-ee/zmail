@@ -361,6 +361,7 @@ QByteArray SmtpSender::dataPayload(const QByteArray &mime)
 
 void SmtpSender::send(const QByteArray &mime, const QString &threadId, ResultCb cb)
 {
+    cb = trackSend(std::move(cb));
     if (mime.size() > limits::kSendLimitBytes) {
         Result r = failure(tr("This message is too large for Gmail (over 25 MB). Remove an attachment or share it "
                               "as a link instead."),

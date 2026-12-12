@@ -204,6 +204,36 @@ private slots:
         QCOMPARE(r.smtp.connections, 0);
     }
 
+    void sendingAndSyncingSayWhenTheyStartAndStop()
+    {
+        Rig r;
+        // Sending: true while a send() is under way, false when its callback runs;
+        // a refused send (no recipients) still ends. Drafts don't count.
+        QSignalSpy sending(r.sender.get(), &Sender::sendingChanged);
+        QVERIFY(!r.sender->isSending());
+        bool inFlight = false;
+        connect(r.sender.get(), &Sender::sendingChanged, this, [&](bool on) { inFlight = on && r.sender->isSending(); });
+        const Sender::Result res = r.send(mail("Status envelope", {}));
+        QVERIFY2(res.ok, qPrintable(res.err.message));
+        QCOMPARE(sending.size(), 2);
+        QCOMPARE(sending.at(0).first().toBool(), true);
+        QCOMPARE(sending.at(1).first().toBool(), false);
+        QVERIFY(!inFlight && !r.sender->isSending());
+        QVERIFY(!r.send("Subject: nobody\r\n\r\nhi\r\n").ok);
+        QCOMPARE(sending.size(), 4);
+        QVERIFY(!r.sender->isSending());
+        QVERIFY(r.saveDraft(mail("Draft: no envelope", {}, "v1\r\n"), {}).ok);
+        QCOMPARE(sending.size(), 4);
+
+        // Syncing: busyChanged follows isBusy() for a poll.
+        QTRY_VERIFY_WITH_TIMEOUT(!r.sync->isBusy(), 10000); // done filing the sent message
+        QSignalSpy busy(r.sync.get(), &SyncEngine::busyChanged);
+        r.sync->pollNow(true);
+        QTRY_VERIFY_WITH_TIMEOUT(!busy.isEmpty() && !r.sync->isBusy(), 10000);
+        QCOMPARE(busy.first().first().toBool(), true);
+        QCOMPARE(busy.last().first().toBool(), false);
+    }
+
     void draftsLiveInGmailDrafts()
     {
         Rig r;

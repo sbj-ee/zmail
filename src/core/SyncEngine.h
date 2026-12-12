@@ -119,6 +119,9 @@ signals:
     void newMail(const QStringList &ids);
     void snoozesWoke(const QStringList &ids);
     void statusChanged(const QString &status);
+    // isBusy() changed: a sync, poll or other server work started or ended
+    // (the status bar's activity envelope).
+    void busyChanged(bool busy);
     void syncError(const QString &message);
     // trash() was refused and rolled back (not emitted if Undo was already
     // pressed). Emitted before the messagesChanged() that brings the row back.

@@ -56,6 +56,7 @@ zmail_add_test(tst_sound)
 zmail_add_test(tst_junk)
 zmail_add_test(tst_snooze)
 zmail_add_test(tst_rulecommand) # a filter's "run a program" action: off by default, no shell, environment only, cap and timeout
+zmail_add_test(tst_activityenvelope) # the status bar's envelope: in while fetching, out while sending; View switch
 zmail_add_test(tst_quiethours) # quiet hours: the window (incl. across midnight) and its settings
 zmail_add_test(tst_rules) # filters: matching, storage, the editor, what they do to mail
 zmail_add_test(tst_extras) # unsubscribe, read delay, vacation responder, invitations, sent sound

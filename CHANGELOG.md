@@ -9,6 +9,18 @@ published by `.github/workflows/release.yml` and signed with minisign (see
 status paragraph and on the
 [GitHub Releases](https://github.com/sbj-ee/zmail/releases) page.
 
+## 1.4.0 - 2026-12-12
+
+- Status bar: an **activity envelope**. While zmail fetches mail (a sync,
+  poll or other server work) an envelope flies in from the right and lands;
+  while a message is being sent one flies out to the right. Both at once take
+  turns. A flight that starts always finishes, so even a quick poll shows
+  one; when idle it draws nothing and runs no timer. **View > Animate Mail
+  Activity** turns it off (remembered; on by default). New `ui/ActivityEnvelope`.
+- `SyncEngine::busyChanged(bool)` (Gmail and IMAP) and
+  `Sender::sendingChanged(bool)` / `isSending()` (Gmail API and SMTP; draft
+  saves don't count). A sender closed mid-send (sign out) stops the envelope.
+
 ## 1.3.2 - 2026-12-12
 
 - Filters: when five filter programs are already running, the next ones now

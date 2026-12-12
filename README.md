@@ -369,6 +369,10 @@ OAuth and Gmail endpoints (`tests/mock/MockGoogle`).
 - When mail arrives and zmail isn't in front you get a desktop notification
   (**View → Notify for New Mail**), and the window title shows the Inbox's
   unread count.
+- A small envelope in the status bar shows mail activity: it flies in while
+  zmail is fetching mail and flies out while a message is being sent (both at
+  once take turns). It is still when nothing is happening;
+  **View → Animate Mail Activity** turns it off.
 - Right-clicking a mailbox in the sidebar acts on that mailbox without
   leaving the one you are in; with no mouse attached, Ctrl+click opens the
   same menu. Empty mailboxes and an empty preview say so.

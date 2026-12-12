@@ -341,6 +341,8 @@ private:
     bool m_painting = false;
 };
 
+QFont defaultFont();
+
 void applyPalettes(const QPalette &app, const QPalette &toolBar, const QPalette &header, const QFont &font)
 {
     QApplication::setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
@@ -361,7 +363,7 @@ void applyPalettes(const QPalette &app, const QPalette &toolBar, const QPalette 
     // Only themes with a UI font touch the font (and the next theme puts the
     // default back), so switching built-in themes doesn't relayout.
     static bool themeFont = false;
-    const bool custom = font != *g_defaultFont;
+    const bool custom = font != defaultFont(); // also records the default on first use
     if (custom || themeFont) {
         QApplication::setFont(font);
     }

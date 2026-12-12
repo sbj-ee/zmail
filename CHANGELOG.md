@@ -9,6 +9,23 @@ published by `.github/workflows/release.yml` and signed with minisign (see
 status paragraph and on the
 [GitHub Releases](https://github.com/sbj-ee/zmail/releases) page.
 
+## 1.1.6 - 2026-12-12
+
+- Fix: `MainWindow::updateSoundAction()` dereferenced the sound action before
+  it existed. It is built lazily, and `setNewMailSoundOn()` (called when
+  Settings is accepted) could reach it first. It now returns early.
+- Fix: the theme editor dereferenced an empty optional if a built-in theme
+  file failed to load; it now falls back to the theme id for the name.
+- Fix: `applyPalettes()` relied on an earlier call to have recorded the
+  default font; it now goes through `defaultFont()`.
+- Tidy: `Sender::transportFor` drops a redundant bound (a `static_assert`
+  already guarantees it); `~ImapSyncEngine` names its own `stop()`.
+- CI: `.clang-tidy` turns off three checks that were all noise
+  (`performance-enum-size`, `performance-unnecessary-value-param` for the
+  async `std::function` continuations, and the constant-product widening
+  check). The coverage job now fails if line coverage of `src/` falls below
+  88% (89.2% at 1.1.5).
+
 ## 1.1.5 - 2026-12-12
 
 - CI: a new `Coverage` job builds with `-DZMAIL_COVERAGE=ON` (GCC + gcov),

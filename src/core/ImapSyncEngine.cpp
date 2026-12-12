@@ -162,7 +162,7 @@ ImapSyncEngine::ImapSyncEngine(const AppPasswordAccount &account, PasswordProvid
 
 ImapSyncEngine::~ImapSyncEngine()
 {
-    stop();
+    ImapSyncEngine::stop(); // not virtual dispatch: the derived part is already gone
 }
 
 void ImapSyncEngine::dropAndRetry(const QString &reason)

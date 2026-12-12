@@ -379,7 +379,7 @@ qint64 ImapSyncEngine::parseInternalDate(const QString &s)
     if (month < 1 || !date.isValid() || !time.isValid()) {
         return 0;
     }
-    const QString z = parts.at(2);
+    const QString &z = parts.at(2);
     const int sign = z.startsWith(QLatin1Char('-')) ? -1 : 1;
     const int offset = sign * (z.mid(1, 2).toInt() * 3600 + z.mid(3, 2).toInt() * 60);
     return QDateTime(date, time, QTimeZone(offset)).toMSecsSinceEpoch();

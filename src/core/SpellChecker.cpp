@@ -54,7 +54,7 @@ bool SpellChecker::isAvailable() const
 
 QString SpellChecker::userDictionaryPath()
 {
-    const QString env = qEnvironmentVariable("ZMAIL_USER_DICTIONARY");
+    QString env = qEnvironmentVariable("ZMAIL_USER_DICTIONARY");
     if (!env.isEmpty()) {
         return env;
     }

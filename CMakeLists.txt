@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.21)
 # Single source of truth for the version: bump ONLY the VERSION here.
 # configure_file() turns it into generated/version.hpp (window title, About,
 # update checks); CPack names the .deb from PROJECT_VERSION.
-project(zmail VERSION 1.2.0 LANGUAGES CXX)
+project(zmail VERSION 1.3.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -166,10 +166,12 @@ add_library(zmail_app STATIC
   src/core/MimeBuilder.h
   src/core/Pkce.cpp
   src/core/QuietHours.cpp
+  src/core/RuleCommand.cpp
   src/core/Rules.cpp
   src/core/Stationery.cpp
   src/core/Stationery.h
   src/core/QuietHours.h
+  src/core/RuleCommand.h
   src/core/Rules.h
   src/core/Pkce.h
   src/core/ReplyBuilder.cpp

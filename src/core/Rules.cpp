@@ -129,6 +129,8 @@ QJsonObject Rules::toJson(const QList<Rule> &rules)
         if (!r.sound.isEmpty()) o.insert(QStringLiteral("sound"), r.sound);
         if (!r.moveTo.isEmpty()) o.insert(QStringLiteral("moveTo"), r.moveTo);
         if (r.markRead) o.insert(QStringLiteral("markRead"), true);
+        if (!r.command.isEmpty()) o.insert(QStringLiteral("command"), r.command);
+        if (!r.commandArgs.isEmpty()) o.insert(QStringLiteral("args"), r.commandArgs);
         arr.append(o);
     }
     return {{QStringLiteral("version"), 1}, {QStringLiteral("rules"), arr}};
@@ -163,6 +165,8 @@ QList<Rule> Rules::fromJson(const QJsonObject &doc)
         r.sound = o.value(QStringLiteral("sound")).toString();
         r.moveTo = o.value(QStringLiteral("moveTo")).toString();
         r.markRead = o.value(QStringLiteral("markRead")).toBool(false);
+        r.command = o.value(QStringLiteral("command")).toString();
+        r.commandArgs = o.value(QStringLiteral("args")).toString();
         out.append(r);
     }
     return out;

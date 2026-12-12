@@ -3,6 +3,7 @@
 Q_LOGGING_CATEGORY(lcAuth, "zmail.auth", QtInfoMsg)
 Q_LOGGING_CATEGORY(lcSync, "zmail.sync", QtInfoMsg)
 Q_LOGGING_CATEGORY(lcGmail, "zmail.gmail", QtInfoMsg)
+Q_LOGGING_CATEGORY(lcFilter, "zmail.filter", QtInfoMsg)
 
 namespace zmail {
 QString redact(const QString &secret)

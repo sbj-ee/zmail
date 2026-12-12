@@ -30,6 +30,7 @@ class ComposeWindow;
 
 namespace zmail {
 class MailSession;
+class RuleCommandRunner;
 }
 namespace zmail::ui {
 class MessageListModel;
@@ -222,7 +223,9 @@ public:
     void filterSelected();
     // What a batch of newly arrived messages gets: each one's matching rule
     // applied, and one sound for the lot.
-    void applyRulesToNewMail(const QStringList &ids);
+    // Each message's filter, and the sound. Returns something to tell the user
+    // (a filter's program couldn't run), or an empty string.
+    QString applyRulesToNewMail(const QStringList &ids);
     // View > Notify for New Mail: a desktop notification when mail arrives
     // and no zmail window has the focus. Remembered (default on).
     bool notifyOn() const { return m_notify; }
@@ -408,6 +411,7 @@ private:
     bool m_quitAfterSave = false; // quitting, once the compose window saving its draft has gone
     void sendNextQueued(int sent, int failed, QList<qint64> left);
     zmail::Rules m_rules;
+    zmail::RuleCommandRunner *m_ruleCommands = nullptr; // filters' "run a program", new mail only
     bool applyRule(const zmail::Rule &rule, const QString &messageId); // its flag / move / mark read
     QString m_lastSync;     // "8:45 AM"
     QString m_syncError;    // last SyncEngine::syncError; cleared on a later successful idle

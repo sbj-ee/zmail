@@ -6,6 +6,7 @@
 #include "core/MailCache.h"
 #include "core/MailSession.h"
 #include "core/QuietHours.h"
+#include "core/RuleCommand.h"
 #include "core/Rules.h"
 #include "core/SyncEngine.h"
 #include "core/TokenStore.h"
@@ -19,7 +20,9 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QFile>
+#include <QDir>
 #include <QJsonDocument>
+#include <QStatusBar>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QNetworkAccessManager>
@@ -41,6 +44,12 @@ QNetworkAccessManager *browserNam()
 {
     static QNetworkAccessManager nam;
     return &nam;
+}
+
+QString fileText(const QString &path)
+{
+    QFile f(path);
+    return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
 }
 
 Rule rule(const QString &name, const QString &field, const QString &op, const QString &value)
@@ -122,6 +131,7 @@ private slots:
     {
         QFile::remove(Rules::defaultPath());
         QSettings().remove(QLatin1String(QuietHours::kEnabledKey));
+        QSettings().remove(QLatin1String(RuleCommandRunner::kAllowKey));
     }
     void cleanupTestCase() { QFile::remove(Rules::defaultPath()); }
 
@@ -226,6 +236,8 @@ private slots:
         r.sound = QStringLiteral("/tmp/thunk.wav");
         r.moveTo = QStringLiteral("Label_7");
         r.markRead = true;
+        r.command = QStringLiteral("/usr/local/bin/on-mail");
+        r.commandArgs = QStringLiteral("--tag \"two words\"");
         Rule quiet = rule(QStringLiteral("Quiet"), QStringLiteral("any"), QStringLiteral("contains"), QStringLiteral("newsletter"));
         quiet.sound = QString::fromLatin1(kRuleSoundNone);
         quiet.enabled = false;
@@ -331,6 +343,90 @@ private slots:
         d.removeCurrentRule();
         QCOMPARE(d.rules().size(), 1);
         QCOMPARE(d.currentRule(), 0);
+    }
+
+    void editorHasProgramFieldsAndTheSwitch()
+    {
+        Rule r = rule(QStringLiteral("Runs"), QStringLiteral("from"), QStringLiteral("contains"), QStringLiteral("@"));
+        RulesDialog d({r}, {});
+        auto *command = d.findChild<QLineEdit *>(QStringLiteral("ruleCommand"));
+        auto *args = d.findChild<QLineEdit *>(QStringLiteral("ruleCommandArgs"));
+        auto *allow = d.findChild<QCheckBox *>(QStringLiteral("ruleAllowCommands"));
+        QVERIFY(command && args && allow);
+        QVERIFY(!allow->isChecked()); // off unless you turn it on
+        QVERIFY(command->text().isEmpty());
+
+        command->setText(QStringLiteral("  /usr/local/bin/on-mail "));
+        args->setText(QStringLiteral("--tag \"two words\""));
+        QCOMPARE(d.rules().first().command, QStringLiteral("/usr/local/bin/on-mail")); // trimmed
+        QCOMPARE(d.rules().first().commandArgs, QStringLiteral("--tag \"two words\""));
+        QVERIFY(!RuleCommandRunner::allowed()); // nothing is written until OK
+
+        allow->setChecked(true);
+        d.accept();
+        QVERIFY(RuleCommandRunner::allowed());
+
+        RulesDialog again(d.rules(), {});
+        QCOMPARE(again.findChild<QLineEdit *>(QStringLiteral("ruleCommand"))->text(), QStringLiteral("/usr/local/bin/on-mail"));
+        QVERIFY(again.findChild<QCheckBox *>(QStringLiteral("ruleAllowCommands"))->isChecked());
+        again.reject();
+        QVERIFY(RuleCommandRunner::allowed()); // Cancel leaves it as it was
+    }
+
+    void aFilterProgramRunsForNewMailOnlyWhenAllowed()
+    {
+        QTemporaryDir dir;
+        const QString out = dir.filePath(QStringLiteral("seen.txt"));
+        const QString prog = dir.filePath(QStringLiteral("on-mail.sh"));
+        {
+            QFile f(prog);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("#!/bin/sh\nprintf '%s|%s\\n' \"$ZMAIL_FROM\" \"$ZMAIL_SUBJECT\" >> \"$1\"\n");
+            f.close();
+            QFile::setPermissions(prog, QFile::permissions(prog) | QFileDevice::ExeOwner | QFileDevice::ExeUser);
+        }
+        Live f;
+        f.g.listen();
+        f.g.seedSystemLabels();
+        const QString old = f.seed(QStringLiteral("Ruth <ruth@example.net>"), QStringLiteral("Already here"), {QStringLiteral("INBOX")}, 30);
+        QVERIFY(f.open());
+        Rules r;
+        r.rules.append(rule(QStringLiteral("Tell me"), QStringLiteral("from"), QStringLiteral("contains"), QStringLiteral("billing@")));
+        r.rules.last().command = prog;
+        r.rules.last().commandArgs = QStringLiteral("\"%1\"").arg(out);
+        r.rules.last().flag = QStringLiteral("blue"); // an arrival action too, so Filter Messages has something to do
+        f.w->setRules(r.rules);
+        QTRY_VERIFY_WITH_TIMEOUT(!f.session->sync()->isBusy(), 10000);
+
+        // Off: the mail is filtered as usual, the program is not run, and you are told why.
+        QVERIFY(!RuleCommandRunner::allowed());
+        const QString first = f.seed(QStringLiteral("Billing <billing@isp.example.com>"), QStringLiteral("Invoice $(touch nope)"),
+                                     {QStringLiteral("INBOX"), QStringLiteral("UNREAD")}, 0);
+        f.session->sync()->pollNow(true);
+        QTRY_VERIFY_WITH_TIMEOUT(f.labels(first).contains(QStringLiteral("STARRED")), 10000);
+        QTRY_VERIFY(f.w->statusBar()->currentMessage().contains(QStringLiteral("Let filters run programs")));
+        QTest::qWait(300);
+        QVERIFY(!QFile::exists(out));
+        QTRY_VERIFY_WITH_TIMEOUT(!f.session->sync()->isBusy(), 10000);
+
+        // On: it runs once for the next arrival, with the message in the environment.
+        RuleCommandRunner::setAllowed(true);
+        f.seed(QStringLiteral("Billing <billing@isp.example.com>"), QStringLiteral("Second $(touch nope)"),
+               {QStringLiteral("INBOX"), QStringLiteral("UNREAD")}, 0);
+        f.session->sync()->pollNow(true);
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(out), 10000);
+        QTRY_COMPARE_WITH_TIMEOUT(fileText(out), QStringLiteral("Billing <billing@isp.example.com>|Second $(touch nope)\n"), 10000);
+        QVERIFY(!QFile::exists(QDir::current().filePath(QStringLiteral("nope")))); // the subject was only text
+
+        // Message > Filter Messages is for mail already here: it never runs programs.
+        QFile::remove(out);
+        auto *list = f.w->findChild<QTreeView *>(QStringLiteral("messageList"));
+        QTRY_VERIFY(f.model->rowForId(first) >= 0);
+        list->selectAll();
+        f.w->findChild<QAction *>(QStringLiteral("actionFilterMessages"))->trigger();
+        QTest::qWait(500);
+        QVERIFY(!QFile::exists(out));
+        Q_UNUSED(old);
     }
 
     void labelFilterSilencesLabelledMail()

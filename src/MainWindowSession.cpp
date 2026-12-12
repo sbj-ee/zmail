@@ -161,7 +161,11 @@ void MainWindow::attachSync()
     });
     connect(sync, &zmail::SyncEngine::messagesChanged, m_reloadTimer, qOverload<>(&QTimer::start));
     connect(sync, &zmail::SyncEngine::newMail, this, [this](const QStringList &ids) {
-        applyRulesToNewMail(ids); // each one's filter, and the sound
+        const QString problem = applyRulesToNewMail(ids); // each one's filter, and the sound
+        if (!problem.isEmpty()) {
+            statusBar()->showMessage(problem, 10000);
+            return;
+        }
         statusBar()->showMessage((ids.size() == 1 ? tr("1 new message") : tr("%1 new messages").arg(ids.size())), 8000);
     });
     connect(sync, &zmail::SyncEngine::statusChanged, this, [this](const QString &s) { updateSyncLabel(s); });

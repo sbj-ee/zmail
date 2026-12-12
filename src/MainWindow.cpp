@@ -5,6 +5,7 @@
 #include "AboutDialog.hpp"
 #include "ui/UpdateManager.h"
 #include "core/QuietHours.h"
+#include "core/RuleCommand.h"
 #include "core/MailCache.h"
 #include "core/MailSession.h"
 #include "core/Unsubscribe.h"
@@ -414,6 +415,7 @@ MainWindow::MainWindow(QWidget *parent)
     m_proxy->setHideSpam(QSettings().value(QStringLiteral("mail/hideSpam"), true).toBool());
 
     m_sound = new NewMailSound(this);
+    m_ruleCommands = new zmail::RuleCommandRunner(this);
     m_sentSound = new SentSound(this);
     m_reloadTimer = new QTimer(this);
     m_reloadTimer->setSingleShot(true);
@@ -2722,11 +2724,12 @@ zmail::RuleMessage ruleMessage(const zmail::CachedMessage &c, const QHash<QStrin
 }
 } // namespace
 
-void MainWindow::applyRulesToNewMail(const QStringList &ids)
+QString MainWindow::applyRulesToNewMail(const QStringList &ids)
 {
     // One sound for the batch: the first message a filter has a say about
     // decides; otherwise the usual one.
     QString sound;
+    QString commandProblem; // shown once for the batch
     if (m_live && m_session && m_session->cache()) {
         const QHash<QString, QString> labelNames = userLabelNames(m_session->cache());
         for (const QString &id : ids) {
@@ -2742,10 +2745,24 @@ void MainWindow::applyRulesToNewMail(const QStringList &ids)
                 sound = rule->sound;
             }
             applyRule(*rule, id);
+            switch (m_ruleCommands->run(*rule, ruleMessage(c, labelNames), id)) {
+            case zmail::RuleCommandRunner::Result::NotAllowed:
+                commandProblem = tr("A filter wants to run a program, but \"Let filters run programs\" is off (Settings > Filters).");
+                break;
+            case zmail::RuleCommandRunner::Result::BadProgram:
+                commandProblem = tr("Filter \"%1\": its program isn't a full path to an executable file.").arg(rule->name);
+                break;
+            case zmail::RuleCommandRunner::Result::TooMany:
+                commandProblem = tr("Too many filter programs at once; some were skipped.");
+                break;
+            case zmail::RuleCommandRunner::Result::Started:
+            case zmail::RuleCommandRunner::Result::NoCommand:
+                break;
+            }
         }
     }
     if (sound == QLatin1String(zmail::kRuleSoundNone)) {
-        return; // a filter asked for quiet: no sound, no notification
+        return commandProblem; // a filter asked for quiet: no sound, no notification
     }
     // Quiet hours (Settings > Sounds) mute the sound, a filter's own included;
     // the desktop notification is separate and still shows.
@@ -2753,6 +2770,7 @@ void MainWindow::applyRulesToNewMail(const QStringList &ids)
         sound.isEmpty() ? m_sound->play() : m_sound->playFile(sound);
     }
     notifyNewMail(ids);
+    return commandProblem;
 }
 
 void MainWindow::setNotifyOn(bool on)

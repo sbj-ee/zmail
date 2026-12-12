@@ -3,6 +3,7 @@
 #include "Flags.h"
 #include "Icons.h"
 #include "NewMailSound.h"
+#include "core/RuleCommand.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -157,6 +158,20 @@ RulesDialog::RulesDialog(const QList<Rule> &rules, const QList<Folder> &folders,
     test->setAutoDefault(false);
     soundRow->addWidget(test);
     tl->addRow(tr("When it arrives, play:"), soundRow);
+    auto *cmdRow = new QHBoxLayout;
+    m_command = new QLineEdit(then);
+    m_command->setObjectName(QStringLiteral("ruleCommand"));
+    m_command->setPlaceholderText(tr("Full path of a program, e.g. /home/you/bin/on-mail"));
+    cmdRow->addWidget(m_command, 1);
+    auto *browseCmd = new QPushButton(tr("Browse\u2026"), then);
+    browseCmd->setObjectName(QStringLiteral("ruleCommandBrowse"));
+    browseCmd->setAutoDefault(false);
+    cmdRow->addWidget(browseCmd);
+    tl->addRow(tr("When it arrives, run:"), cmdRow);
+    m_commandArgs = new QLineEdit(then);
+    m_commandArgs->setObjectName(QStringLiteral("ruleCommandArgs"));
+    m_commandArgs->setPlaceholderText(tr("Arguments (spaces separate; \"quotes\" group)"));
+    tl->addRow(tr("Arguments:"), m_commandArgs);
     el->addWidget(then);
     auto *note = new QLabel(tr("The colour shows on every message the filter matches. Flag, move and mark as read happen when "
                                "a message arrives, or when you choose Message › Filter Messages."),
@@ -164,11 +179,25 @@ RulesDialog::RulesDialog(const QList<Rule> &rules, const QList<Folder> &folders,
     note->setWordWrap(true);
     note->setForegroundRole(QPalette::PlaceholderText);
     el->addWidget(note);
+    auto *cmdNote = new QLabel(tr("A program gets the message in environment variables (ZMAIL_FROM, ZMAIL_TO, ZMAIL_SUBJECT, "
+                                  "ZMAIL_LABELS, ZMAIL_ID), never on its command line, and runs without a shell. It runs only "
+                                  "for new mail, only if the box below is ticked, at most %1 at a time, and is stopped after "
+                                  "a minute.").arg(zmail::RuleCommandRunner::kMaxRunning),
+                               m_editor);
+    cmdNote->setObjectName(QStringLiteral("ruleCommandNote"));
+    cmdNote->setWordWrap(true);
+    cmdNote->setForegroundRole(QPalette::PlaceholderText);
+    el->addWidget(cmdNote);
     el->addStretch(1);
 
     split->setStretchFactor(0, 0);
     split->setStretchFactor(1, 1);
     split->setSizes({280, 620});
+
+    m_allowCommands = new QCheckBox(tr("Let filters run programs (off unless you turn it on; it runs them as you)"), this);
+    m_allowCommands->setObjectName(QStringLiteral("ruleAllowCommands"));
+    m_allowCommands->setChecked(zmail::RuleCommandRunner::allowed());
+    lay->addWidget(m_allowCommands);
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     lay->addWidget(buttons);
@@ -197,6 +226,14 @@ RulesDialog::RulesDialog(const QList<Rule> &rules, const QList<Folder> &folders,
         connect(box, &QComboBox::currentIndexChanged, this, [this]() { commit(); });
     }
     connect(m_markRead, &QCheckBox::toggled, this, [this]() { commit(); });
+    connect(m_command, &QLineEdit::textChanged, this, [this]() { commit(); });
+    connect(m_commandArgs, &QLineEdit::textChanged, this, [this]() { commit(); });
+    connect(browseCmd, &QPushButton::clicked, this, [this]() {
+        const QString path = QFileDialog::getOpenFileName(this, tr("Choose a program"), QFileInfo(m_command->text()).absolutePath());
+        if (!path.isEmpty()) {
+            m_command->setText(path);
+        }
+    });
     connect(m_sound, &QComboBox::activated, this, [this](int index) {
         if (m_sound->itemData(index).toString() == QLatin1String("\x01" "choose")) {
             chooseSoundFile();
@@ -212,6 +249,12 @@ RulesDialog::RulesDialog(const QList<Rule> &rules, const QList<Folder> &folders,
 
     refreshList();
     setCurrentRule(m_rules.isEmpty() ? -1 : 0);
+}
+
+void RulesDialog::accept()
+{
+    zmail::RuleCommandRunner::setAllowed(m_allowCommands->isChecked());
+    QDialog::accept();
 }
 
 void RulesDialog::refreshList()
@@ -345,6 +388,8 @@ void RulesDialog::loadEditor()
     }
     select(m_moveTo, r.moveTo);
     m_markRead->setChecked(r.markRead);
+    m_command->setText(r.command);
+    m_commandArgs->setText(r.commandArgs);
     setSoundChoice(r.sound);
     m_loading = was;
     rebuildConditions();
@@ -424,6 +469,8 @@ void RulesDialog::commit()
     r.flag = m_flag->currentData().toString();
     r.moveTo = m_moveTo->currentData().toString();
     r.markRead = m_markRead->isChecked();
+    r.command = m_command->text().trimmed();
+    r.commandArgs = m_commandArgs->text();
     const QString sound = m_sound->currentData().toString();
     if (!sound.startsWith(QLatin1Char('\x01'))) {
         r.sound = sound;

@@ -28,6 +28,7 @@ RuleCommandRunner::RuleCommandRunner(QObject *parent)
 
 RuleCommandRunner::~RuleCommandRunner()
 {
+    m_queue.clear(); // nothing more starts
     for (QProcess *p : std::as_const(m_procs)) {
         p->disconnect(this);
         p->kill();
@@ -100,34 +101,55 @@ RuleCommandRunner::Result RuleCommandRunner::run(const Rule &rule, const RuleMes
         qCWarning(lcFilter) << "Filter" << rule.name << "not run:" << why;
         return Result::BadProgram;
     }
-    const QStringList args = splitArgs(rule.commandArgs);
-    if (m_procs.size() >= kMaxRunning) {
-        qCWarning(lcFilter) << "Filter" << rule.name << "not run: already running" << m_procs.size() << "programs";
+    Job job{rule.name, program, splitArgs(rule.commandArgs), environmentFor(m, messageId)};
+    if (m_procs.size() < kMaxRunning) {
+        start(job);
+        return Result::Started;
+    }
+    if (m_queue.size() >= kMaxQueued) {
+        qCWarning(lcFilter) << "Filter" << rule.name << "not run:" << m_queue.size() << "programs already waiting";
         return Result::TooMany;
     }
+    m_queue.enqueue(std::move(job));
+    return Result::Queued;
+}
 
+void RuleCommandRunner::startWaiting()
+{
+    if (!m_queue.isEmpty() && !allowed()) {
+        qCInfo(lcFilter) << "Filter programs turned off; dropping" << m_queue.size() << "waiting";
+        m_queue.clear();
+        return;
+    }
+    while (!m_queue.isEmpty() && m_procs.size() < kMaxRunning) {
+        start(m_queue.dequeue());
+    }
+}
+
+void RuleCommandRunner::start(const Job &job)
+{
     auto *p = new QProcess(this);
-    p->setProgram(program);
-    p->setArguments(args);
-    p->setProcessEnvironment(environmentFor(m, messageId));
+    p->setProgram(job.program);
+    p->setArguments(job.args);
+    p->setProcessEnvironment(job.env);
     p->setWorkingDirectory(QDir::homePath());
     p->setStandardInputFile(QProcess::nullDevice());
     p->setStandardOutputFile(QProcess::nullDevice());
     p->setStandardErrorFile(QProcess::nullDevice());
     m_procs.append(p);
     ++m_started;
-    const QString name = rule.name;
-    const auto done = [this, p, name, program](const QString &how) {
+    const auto done = [this, p, name = job.rule, program = job.program](const QString &how) {
         if (!m_procs.removeOne(p)) {
             return; // already handled (an error and a finish can both arrive)
         }
         qCInfo(lcFilter) << "Filter" << name << "ran" << program << "-" << how;
         p->deleteLater();
+        startWaiting();
     };
-    connect(p, &QProcess::finished, this, [p, done](int code, QProcess::ExitStatus st) {
+    connect(p, &QProcess::finished, this, [done](int code, QProcess::ExitStatus st) {
         done(st == QProcess::NormalExit ? QStringLiteral("exit %1").arg(code) : QStringLiteral("crashed"));
     });
-    connect(p, &QProcess::errorOccurred, this, [p, done](QProcess::ProcessError e) {
+    connect(p, &QProcess::errorOccurred, this, [done](QProcess::ProcessError e) {
         if (e == QProcess::FailedToStart) {
             done(QStringLiteral("failed to start"));
         }
@@ -139,7 +161,6 @@ RuleCommandRunner::Result RuleCommandRunner::run(const Rule &rule, const RuleMes
         }
     });
     p->start();
-    return Result::Started;
 }
 
 } // namespace zmail

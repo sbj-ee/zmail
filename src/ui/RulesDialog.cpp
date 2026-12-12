@@ -181,8 +181,8 @@ RulesDialog::RulesDialog(const QList<Rule> &rules, const QList<Folder> &folders,
     el->addWidget(note);
     auto *cmdNote = new QLabel(tr("A program gets the message in environment variables (ZMAIL_FROM, ZMAIL_TO, ZMAIL_SUBJECT, "
                                   "ZMAIL_LABELS, ZMAIL_ID), never on its command line, and runs without a shell. It runs only "
-                                  "for new mail, only if the box below is ticked, at most %1 at a time, and is stopped after "
-                                  "a minute.").arg(zmail::RuleCommandRunner::kMaxRunning),
+                                  "for new mail, only if the box below is ticked, at most %1 at a time (more wait their turn), "
+                                  "and is stopped after a minute.").arg(zmail::RuleCommandRunner::kMaxRunning),
                                m_editor);
     cmdNote->setObjectName(QStringLiteral("ruleCommandNote"));
     cmdNote->setWordWrap(true);

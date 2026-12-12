@@ -9,6 +9,18 @@ published by `.github/workflows/release.yml` and signed with minisign (see
 status paragraph and on the
 [GitHub Releases](https://github.com/sbj-ee/zmail/releases) page.
 
+## 1.3.2 - 2026-12-12
+
+- Filters: when five filter programs are already running, the next ones now
+  **wait their turn** instead of being skipped (up to 50 waiting; past that
+  they are skipped). Turning *Let filters run programs* off drops whatever is
+  still waiting. A catch-up sync after time offline no longer loses programs.
+- Status bar: a filter program's problem (switch off, bad path, too many
+  waiting) now follows the new-mail count ("3 new messages. ...") instead of
+  replacing it, and a batch with several problems reports all of them, with
+  the names of the filters whose program is not a full path to an executable.
+- Each new message's filter input is built once, not twice.
+
 ## 1.3.1 - 2026-12-12
 
 - Docs: `docs/PLAN.md` "Next" now lists tests for the biggest coverage gaps

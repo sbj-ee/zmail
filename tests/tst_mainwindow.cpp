@@ -50,7 +50,7 @@ private slots:
     {
         MainWindow w;
         QCOMPARE(w.windowTitle(), QStringLiteral("zmail ") + QString::fromLatin1(zmail::kVersionString));
-        QCOMPARE(w.windowTitle(), QStringLiteral("zmail 1.3.1"));
+        QCOMPARE(w.windowTitle(), QStringLiteral("zmail 1.3.2"));
     }
 
     void menuBarIsInWindowNotGlobal()

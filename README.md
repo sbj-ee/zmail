@@ -253,8 +253,9 @@ OAuth and Gmail endpoints (`tests/mock/MockGoogle`).
   (spaces separate them and quotes group; nothing else is interpreted, and no
   shell is used). The message reaches the program only through environment
   variables: `ZMAIL_FROM`, `ZMAIL_TO`, `ZMAIL_SUBJECT`, `ZMAIL_LABELS` and
-  `ZMAIL_ID`, each cut at 2,000 characters. At most five run at once (more
-  are skipped), each is stopped after a minute, and its output is dropped. It
+  `ZMAIL_ID`, each cut at 2,000 characters. At most five run at once; more
+  wait their turn (up to 50, then they are skipped, and the status bar says
+  so). Each is stopped after a minute, and its output is dropped. It
   runs for new mail only, never for **Filter Messages**. The switch lives in
   zmail's settings, not in `rules.json`, so a copied or edited rules file
   can't turn it on.

@@ -39,7 +39,9 @@ if(ZMAIL_COVERAGE)
   if(ZMAIL_SANITIZE OR ZMAIL_FUZZ)
     message(FATAL_ERROR "ZMAIL_COVERAGE doesn't combine with ZMAIL_SANITIZE or ZMAIL_FUZZ")
   endif()
-  add_compile_options(--coverage -O0 -fno-inline)
+  # Atomic counter updates: zmail's tests use threads, and plain updates race and
+  # give gcov negative hit counts (GCC bug 68080).
+  add_compile_options(--coverage -O0 -fno-inline -fprofile-update=atomic)
   add_link_options(--coverage)
 endif()
 

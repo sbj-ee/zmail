@@ -405,6 +405,7 @@ private slots:
         f.session->sync()->pollNow(true);
         QTRY_VERIFY_WITH_TIMEOUT(f.labels(first).contains(QStringLiteral("STARRED")), 10000);
         QTRY_VERIFY(f.w->statusBar()->currentMessage().contains(QStringLiteral("Let filters run programs")));
+        QVERIFY(f.w->statusBar()->currentMessage().startsWith(QStringLiteral("1 new message. "))); // after the count, not instead
         QTest::qWait(300);
         QVERIFY(!QFile::exists(out));
         QTRY_VERIFY_WITH_TIMEOUT(!f.session->sync()->isBusy(), 10000);

@@ -67,6 +67,7 @@
 #include <QDesktopServices>
 #include <QHeaderView>
 #include <QLabel>
+#include <QLocale>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMenuBar>
@@ -2729,7 +2730,10 @@ QString MainWindow::applyRulesToNewMail(const QStringList &ids)
     // One sound for the batch: the first message a filter has a say about
     // decides; otherwise the usual one.
     QString sound;
-    QString commandProblem; // shown once for the batch
+    // Filter programs that couldn't run, gathered so the batch gets one note.
+    bool notAllowed = false;
+    QStringList badPrograms; // rule names
+    int skipped = 0;
     if (m_live && m_session && m_session->cache()) {
         const QHash<QString, QString> labelNames = userLabelNames(m_session->cache());
         for (const QString &id : ids) {
@@ -2737,7 +2741,8 @@ QString MainWindow::applyRulesToNewMail(const QStringList &ids)
             if (c.id.isEmpty()) {
                 continue;
             }
-            const zmail::Rule *rule = m_rules.match(ruleMessage(c, labelNames));
+            const zmail::RuleMessage message = ruleMessage(c, labelNames);
+            const zmail::Rule *rule = m_rules.match(message);
             if (!rule) {
                 continue;
             }
@@ -2745,24 +2750,39 @@ QString MainWindow::applyRulesToNewMail(const QStringList &ids)
                 sound = rule->sound;
             }
             applyRule(*rule, id);
-            switch (m_ruleCommands->run(*rule, ruleMessage(c, labelNames), id)) {
+            switch (m_ruleCommands->run(*rule, message, id)) {
             case zmail::RuleCommandRunner::Result::NotAllowed:
-                commandProblem = tr("A filter wants to run a program, but \"Let filters run programs\" is off (Settings > Filters).");
+                notAllowed = true;
                 break;
             case zmail::RuleCommandRunner::Result::BadProgram:
-                commandProblem = tr("Filter \"%1\": its program isn't a full path to an executable file.").arg(rule->name);
+                if (!badPrograms.contains(rule->name)) {
+                    badPrograms.append(rule->name);
+                }
                 break;
             case zmail::RuleCommandRunner::Result::TooMany:
-                commandProblem = tr("Too many filter programs at once; some were skipped.");
+                ++skipped;
                 break;
             case zmail::RuleCommandRunner::Result::Started:
+            case zmail::RuleCommandRunner::Result::Queued:
             case zmail::RuleCommandRunner::Result::NoCommand:
                 break;
             }
         }
     }
+    QStringList problems;
+    if (notAllowed) {
+        problems << tr("A filter wants to run a program, but \"Let filters run programs\" is off (Settings > Filters).");
+    }
+    if (!badPrograms.isEmpty()) {
+        problems << tr("Filter program not run, not a full path to an executable file: %1.")
+                        .arg(QLocale().createSeparatedList(badPrograms));
+    }
+    if (skipped > 0) {
+        problems << tr("%n filter program(s) skipped: too many waiting.", nullptr, skipped);
+    }
+    const QString problem = problems.join(QLatin1Char(' '));
     if (sound == QLatin1String(zmail::kRuleSoundNone)) {
-        return commandProblem; // a filter asked for quiet: no sound, no notification
+        return problem; // a filter asked for quiet: no sound, no notification
     }
     // Quiet hours (Settings > Sounds) mute the sound, a filter's own included;
     // the desktop notification is separate and still shows.
@@ -2770,7 +2790,7 @@ QString MainWindow::applyRulesToNewMail(const QStringList &ids)
         sound.isEmpty() ? m_sound->play() : m_sound->playFile(sound);
     }
     notifyNewMail(ids);
-    return commandProblem;
+    return problem;
 }
 
 void MainWindow::setNotifyOn(bool on)

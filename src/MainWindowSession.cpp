@@ -162,11 +162,9 @@ void MainWindow::attachSync()
     connect(sync, &zmail::SyncEngine::messagesChanged, m_reloadTimer, qOverload<>(&QTimer::start));
     connect(sync, &zmail::SyncEngine::newMail, this, [this](const QStringList &ids) {
         const QString problem = applyRulesToNewMail(ids); // each one's filter, and the sound
-        if (!problem.isEmpty()) {
-            statusBar()->showMessage(problem, 10000);
-            return;
-        }
-        statusBar()->showMessage((ids.size() == 1 ? tr("1 new message") : tr("%1 new messages").arg(ids.size())), 8000);
+        const QString arrived = ids.size() == 1 ? tr("1 new message") : tr("%1 new messages").arg(ids.size());
+        // A filter program's problem goes after the count, not in place of it.
+        statusBar()->showMessage(problem.isEmpty() ? arrived : tr("%1. %2").arg(arrived, problem), problem.isEmpty() ? 8000 : 15000);
     });
     connect(sync, &zmail::SyncEngine::statusChanged, this, [this](const QString &s) { updateSyncLabel(s); });
     connect(sync, &zmail::SyncEngine::idle, this, [this]() {

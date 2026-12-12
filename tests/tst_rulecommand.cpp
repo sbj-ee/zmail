@@ -160,22 +160,53 @@ private slots:
         QVERIFY(!QFile::exists(pwned)); // nothing was run as a command
     }
 
-    void atMostFiveRunAtOnceAndEachIsStopped()
+    void atMostFiveRunAtOnceTheRestWait()
     {
         RuleCommandRunner::setAllowed(true);
         QTemporaryDir dir;
         const QString slow = script(dir, QStringLiteral("slow.sh"), "sleep 60\n");
+        const QString log = dir.filePath(QStringLiteral("log"));
+        const QString quick = script(dir, QStringLiteral("quick.sh"), "echo \"$ZMAIL_ID\" >> \"$1\"\n");
         RuleCommandRunner r;
         r.setTimeoutMs(1500);
         for (int i = 0; i < RuleCommandRunner::kMaxRunning; ++i) {
             QCOMPARE(r.run(ruleFor(slow), {}, QString::number(i)), RuleCommandRunner::Result::Started);
         }
         QCOMPARE(r.running(), RuleCommandRunner::kMaxRunning);
-        QCOMPARE(r.run(ruleFor(slow), {}, QStringLiteral("sixth")), RuleCommandRunner::Result::TooMany);
-        QCOMPARE(r.started(), RuleCommandRunner::kMaxRunning); // skipped, not queued
-        // The time limit stops them, which frees the slots.
-        QTRY_COMPARE_WITH_TIMEOUT(r.running(), 0, 15000);
+        // The rest wait their turn, up to the queue's size; past that they are skipped.
+        for (int i = 0; i < RuleCommandRunner::kMaxQueued; ++i) {
+            QCOMPARE(r.run(ruleFor(quick, QStringLiteral("\"%1\"").arg(log)), {}, QStringLiteral("q%1").arg(i)),
+                     RuleCommandRunner::Result::Queued);
+        }
+        QCOMPARE(r.queued(), RuleCommandRunner::kMaxQueued);
+        QCOMPARE(r.run(ruleFor(quick), {}, QStringLiteral("over")), RuleCommandRunner::Result::TooMany);
+        QCOMPARE(r.started(), RuleCommandRunner::kMaxRunning);
+        // The time limit stops the slow ones, and the waiting ones run, in order.
+        QTRY_COMPARE_WITH_TIMEOUT(r.started(), RuleCommandRunner::kMaxRunning + RuleCommandRunner::kMaxQueued, 20000);
+        QTRY_COMPARE_WITH_TIMEOUT(r.running(), 0, 20000);
+        QCOMPARE(r.queued(), 0);
+        const QStringList ran = QString::fromUtf8(slurp(log)).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+        QCOMPARE(ran.size(), RuleCommandRunner::kMaxQueued);
+        QVERIFY(ran.contains(QStringLiteral("q0")) && ran.contains(QStringLiteral("q49")));
         QCOMPARE(r.run(ruleFor(slow), {}, QStringLiteral("again")), RuleCommandRunner::Result::Started);
+    }
+
+    void turningTheSwitchOffDropsWhatIsWaiting()
+    {
+        RuleCommandRunner::setAllowed(true);
+        QTemporaryDir dir;
+        const QString slow = script(dir, QStringLiteral("slow.sh"), "sleep 60\n");
+        RuleCommandRunner r;
+        r.setTimeoutMs(1000);
+        for (int i = 0; i < RuleCommandRunner::kMaxRunning; ++i) {
+            QCOMPARE(r.run(ruleFor(slow), {}, QString::number(i)), RuleCommandRunner::Result::Started);
+        }
+        QCOMPARE(r.run(ruleFor(slow), {}, QStringLiteral("w1")), RuleCommandRunner::Result::Queued);
+        QCOMPARE(r.run(ruleFor(slow), {}, QStringLiteral("w2")), RuleCommandRunner::Result::Queued);
+        RuleCommandRunner::setAllowed(false);
+        QTRY_COMPARE_WITH_TIMEOUT(r.running(), 0, 15000);
+        QCOMPARE(r.queued(), 0);
+        QCOMPARE(r.started(), RuleCommandRunner::kMaxRunning); // the waiting two never started
     }
 
     void aProgramThatFailsToStartIsForgotten()

@@ -313,7 +313,7 @@ void MailSession::startAccount(const QString &account)
 
 QString MailSession::fromHeader() const
 {
-    const QString addr = account();
+    QString addr = account(); // not const, so `return addr` can move
     if (m_displayName.isEmpty() || addr.isEmpty()) {
         return addr;
     }

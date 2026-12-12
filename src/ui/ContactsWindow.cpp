@@ -652,7 +652,7 @@ void ContactsWindow::showListMenu(const QPoint &pos)
     const bool inHidden = m_group == QLatin1String(kHidden);
     const QStringList ids = selectedIds();
     if (ids.size() == 1) {
-        const QString id = ids.first();
+        const QString &id = ids.first(); // the lambda below copies it
         menu->addAction(tr("Edit\u2026"), this, [this, id]() { editContact(id); });
         menu->addSeparator();
     }

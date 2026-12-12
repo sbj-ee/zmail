@@ -255,6 +255,14 @@ void MainWindow::reloadFromCache()
     for (const zmail::CachedLabel &l : cache->labels()) {
         labels.insert(l.id, l);
     }
+    QHash<QString, QString> userLabelNames; // for filters' "Label" condition
+    if (!m_rules.rules.isEmpty()) {
+        for (const zmail::CachedLabel &l : labels) {
+            if (l.type == QLatin1String("user")) {
+                userLabelNames.insert(l.id, l.name);
+            }
+        }
+    }
     const QPalette pal = QApplication::palette();
     QList<MailItem> items;
     const QHash<QString, QString> flags = cache->flags();
@@ -275,6 +283,7 @@ void MainWindow::reloadFromCache()
             rm.from = c.fromName.isEmpty() ? c.fromAddr : QStringLiteral("%1 <%2>").arg(c.fromName, c.fromAddr);
             rm.to = c.to;
             rm.subject = c.subject;
+            rm.labels = zmail::Rules::labelNames(c.labels, userLabelNames);
             if (const zmail::Rule *rule = m_rules.match(rm); rule && !rule->color.isEmpty()) {
                 m.ruleColor = QColor(rule->color);
             }

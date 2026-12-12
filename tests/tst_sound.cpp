@@ -2,6 +2,7 @@
 // speaker, Ctrl+Shift+M, Settings > Sounds (custom WAV + fallback), and the
 // remembered notify/sound + notify/soundFile keys.
 #include "MainWindow.hpp"
+#include "core/QuietHours.h"
 #include "ui/NewMailSound.h"
 #include "ui/SoundDialog.h"
 #include "ui/Theme.h"
@@ -18,6 +19,7 @@
 #include <QPushButton>
 #include <QSettings>
 #include <QSoundEffect>
+#include <QTimeEdit>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QToolBar>
@@ -38,6 +40,9 @@ private slots:
     }
     void init()
     {
+        QSettings().remove(QLatin1String(zmail::QuietHours::kEnabledKey));
+        QSettings().remove(QLatin1String(zmail::QuietHours::kFromKey));
+        QSettings().remove(QLatin1String(zmail::QuietHours::kToKey));
         QSettings().remove(QLatin1String(NewMailSound::kEnabledKey));
         QSettings().remove(QLatin1String(NewMailSound::kFileKey));
     }
@@ -260,6 +265,38 @@ private slots:
         QVERIFY(w.findChild<QAction *>(QStringLiteral("actionSound"))->isChecked());
 
         dlg->reject();
+    }
+
+    void quietHoursInTheDialogSaveAndReload()
+    {
+        MainWindow w;
+        SoundDialog *dlg = w.showSoundDialog();
+        QVERIFY(dlg);
+        auto *check = dlg->findChild<QCheckBox *>(QStringLiteral("quietHoursCheck"));
+        auto *from = dlg->findChild<QTimeEdit *>(QStringLiteral("quietFromEdit"));
+        auto *to = dlg->findChild<QTimeEdit *>(QStringLiteral("quietToEdit"));
+        QVERIFY(check && from && to);
+        // Off by default, with the 22:00 to 07:00 window ready; the times wait for the box.
+        QVERIFY(!check->isChecked());
+        QCOMPARE(from->time(), QTime(22, 0));
+        QCOMPARE(to->time(), QTime(7, 0));
+        QVERIFY(!from->isEnabled() && !to->isEnabled());
+        check->setChecked(true);
+        QVERIFY(from->isEnabled() && to->isEnabled());
+        from->setTime(QTime(21, 30));
+        to->setTime(QTime(6, 15));
+        QVERIFY(!zmail::QuietHours::load().enabled); // nothing is written until OK
+        dlg->save();
+        const zmail::QuietHours q = zmail::QuietHours::load();
+        QVERIFY(q.enabled);
+        QCOMPARE(q.from, QTime(21, 30));
+        QCOMPARE(q.to, QTime(6, 15));
+        QCOMPARE(dlg->quietHours(), q);
+        dlg->reject();
+
+        SoundDialog again(w.newMailSound());
+        QVERIFY(again.quietHours().enabled);
+        QCOMPARE(again.quietHours().from, QTime(21, 30));
     }
 
     void defaultButtonClearsCustomPathInDialog()

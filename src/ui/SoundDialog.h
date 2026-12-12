@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/QuietHours.h"
+
 #include <QDialog>
 #include <QUrl>
 
@@ -10,6 +12,7 @@ class QLabel;
 class QLineEdit;
 class QPushButton;
 class QSoundEffect;
+class QTimeEdit;
 
 namespace zmail::ui {
 
@@ -35,6 +38,10 @@ public:
     QString soundFile() const;
     void setSoundFile(const QString &path);
 
+    // Quiet hours: no new-mail sound between from and to (zmail::QuietHours).
+    zmail::QuietHours quietHours() const;
+    void setQuietHours(const zmail::QuietHours &q);
+
     void save() const; // writes QSettings and updates NewMailSound (done on OK)
 
     // What Test plays: the file in the path field (not yet saved), or the
@@ -58,6 +65,10 @@ private:
     QPushButton *m_browse = nullptr;
     QPushButton *m_default = nullptr;
     QPushButton *m_test = nullptr;
+    QGroupBox *m_quietGroup = nullptr;
+    QCheckBox *m_quietEnable = nullptr;
+    QTimeEdit *m_quietFrom = nullptr;
+    QTimeEdit *m_quietTo = nullptr;
     SentSound *m_sent = nullptr;
     QGroupBox *m_sentGroup = nullptr;
     QCheckBox *m_sentEnable = nullptr;

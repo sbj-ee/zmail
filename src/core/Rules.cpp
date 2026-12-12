@@ -18,6 +18,27 @@ QString Rules::defaultPath()
     return QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation) + QStringLiteral("/rules.json");
 }
 
+QStringList Rules::labelNames(const QStringList &labelIds, const QHash<QString, QString> &userNames)
+{
+    QStringList out;
+    for (const QString &id : labelIds) {
+        out << id;
+        if (const auto it = userNames.constFind(id); it != userNames.constEnd() && !it->isEmpty()) {
+            out << *it;
+            continue;
+        }
+        // System labels: "CATEGORY_PROMOTIONS" -> "Promotions", "IMPORTANT" -> "Important".
+        QString name = id;
+        if (name.startsWith(QLatin1String("CATEGORY_"))) {
+            name = name.mid(9);
+        }
+        if (!name.isEmpty() && name == name.toUpper() && name != id.toLower()) {
+            out << name.at(0) + name.mid(1).toLower();
+        }
+    }
+    return out;
+}
+
 bool Rules::matches(const RuleCondition &c, const RuleMessage &m)
 {
     const auto test = [&c](const QString &text) {
@@ -43,6 +64,15 @@ bool Rules::matches(const RuleCondition &c, const RuleMessage &m)
         hit = test(m.to);
     } else if (c.field == QLatin1String("subject")) {
         hit = test(m.subject);
+    } else if (c.field == QLatin1String("label")) {
+        // True if any label fits; "does not contain" (negated below) then
+        // means none of them does.
+        for (const QString &l : m.labels) {
+            if (test(l)) {
+                hit = true;
+                break;
+            }
+        }
     } else if (c.field == QLatin1String("any")) {
         // "Does not contain" over several headers: in none of them.
         hit = test(m.from) || test(m.to) || test(m.subject);

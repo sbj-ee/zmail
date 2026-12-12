@@ -11,13 +11,12 @@ status paragraph and on the
 
 ## 1.1.6 - 2026-12-12
 
-- Fix: `MainWindow::updateSoundAction()` dereferenced the sound action before
-  it existed. It is built lazily, and `setNewMailSoundOn()` (called when
-  Settings is accepted) could reach it first. It now returns early.
-- Fix: the theme editor dereferenced an empty optional if a built-in theme
-  file failed to load; it now falls back to the theme id for the name.
-- Fix: `applyPalettes()` relied on an earlier call to have recorded the
-  default font; it now goes through `defaultFont()`.
+- Hardening (no reachable failure today, found by clang-tidy):
+  `MainWindow::updateSoundAction()` now returns early if the sound action
+  isn't built yet (the constructor builds it, so it always is); the theme
+  editor no longer dereferences the optional from `themeFileFor()` for the
+  built-in themes (it is never empty for them); `applyPalettes()` goes through
+  `defaultFont()` instead of assuming an earlier call recorded the default.
 - Tidy: `Sender::transportFor` drops a redundant bound (a `static_assert`
   already guarantees it); `~ImapSyncEngine` names its own `stop()`.
 - CI: `.clang-tidy` turns off three checks that were all noise

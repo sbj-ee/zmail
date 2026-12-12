@@ -29,7 +29,9 @@ Sender::Sender(GmailClient *client, QObject *parent)
 
 Sender::Transport Sender::transportFor(qint64 bytes)
 {
-    if (bytes > limits::kSendLimitBytes || bytes > limits::kApiSendUploadMaxBytes) {
+    // kSendLimitBytes <= kApiSendUploadMaxBytes (static_assert in Limits.h), so the
+    // send limit alone is the bound.
+    if (bytes > limits::kSendLimitBytes) {
         return Transport::None;
     }
     return bytes < limits::kSimpleUploadMaxBytes ? Transport::Simple : Transport::Resumable;

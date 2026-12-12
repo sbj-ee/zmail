@@ -201,14 +201,19 @@ jobs:
         run: ctest --test-dir build --output-on-failure --timeout 900
 
       - name: Report
+        # Fails if line coverage of src/ drops below the floor (measured 89.2%
+        # at 1.1.5). The summary is written first so a failure still shows it.
         run: |
           mkdir -p coverage
+          status=0
           gcovr --root . --object-directory build \
             --filter 'src/' --gcov-ignore-parse-errors negative_hits.warn_once_per_file \
             --exclude-throw-branches --exclude-unreachable-branches \
+            --fail-under-line 88 \
             --txt coverage/summary.txt --html-details coverage/index.html \
-            --cobertura coverage/cobertura.xml --print-summary
+            --cobertura coverage/cobertura.xml --print-summary || status=$?
           { echo '### Coverage (src/)'; echo '```'; cat coverage/summary.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $status
 
       - name: Upload coverage report
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

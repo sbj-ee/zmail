@@ -2879,6 +2879,9 @@ void MainWindow::setNewMailSoundOn(bool on)
 
 void MainWindow::updateSoundAction()
 {
+    if (!m_soundAction) {
+        return; // not built yet; soundAction() calls this once it is
+    }
     const bool on = m_sound->isEnabled();
     const QString name = on ? QStringLiteral("volume-2") : QStringLiteral("volume-x");
     m_soundAction->setProperty("lucide", name); // refreshIcons() keeps it on theme changes

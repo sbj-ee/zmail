@@ -257,7 +257,8 @@ void ThemeEditorDialog::reloadList(const QString &selectId)
     m_items.clear();
     for (ThemeMode m : {ThemeMode::Light, ThemeMode::Dark, ThemeMode::Boilermakers, ThemeMode::Badgers, ThemeMode::Packers}) {
         const QString id = themeId(m);
-        m_items.append({id, themeFileFor(id)->name, QString(), false});
+        const std::optional<Theme> t = themeFileFor(id);
+        m_items.append({id, t ? t->name : id, QString(), false});
     }
     for (const CustomTheme &c : customThemes()) {
         m_items.append({c.id, c.name, c.path, c.editable});

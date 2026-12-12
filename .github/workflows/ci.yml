@@ -170,3 +170,96 @@ jobs:
           name: fuzz-crashes
           path: fuzz-out/*-*
           if-no-files-found: ignore
+
+  # Line and branch coverage of the whole ctest suite (GCC + gcov, gcovr).
+  # Report only: the summary lands in the job summary and the full HTML and
+  # Cobertura XML are uploaded. Use it to see what the sync engines and
+  # MainWindow tests don't reach before refactoring them.
+  coverage:
+    name: Coverage (gcov + gcovr)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Qt 6 + build tools
+        timeout-minutes: 10
+        run: |
+          sudo rm -f /var/lib/man-db/auto-update
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update -qq
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y -qq \
+            qt6-base-dev qt6-svg-dev qt6-qpa-plugins qt6-multimedia-dev qtkeychain-qt6-dev libqt6sql6-sqlite \
+            libmd4c-dev libmd4c-html0-dev libzip-dev libhunspell-dev hunspell-en-us fonts-noto-color-emoji \
+            libsodium-dev libgl1-mesa-dev cmake ninja-build g++ gcovr pkg-config
+
+      - name: Configure
+        run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DZMAIL_COVERAGE=ON
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure --timeout 900
+
+      - name: Report
+        run: |
+          mkdir -p coverage
+          gcovr --root . --object-directory build \
+            --filter 'src/' --exclude-throw-branches --exclude-unreachable-branches \
+            --txt coverage/summary.txt --html-details coverage/index.html \
+            --cobertura coverage/cobertura.xml --print-summary
+          { echo '### Coverage (src/)'; echo '```'; cat coverage/summary.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: coverage
+          path: coverage/
+
+  # Static analysis with clang-tidy (.clang-tidy). Report only for now: findings
+  # go to the job summary and an artifact, and don't fail the build. It needs a
+  # full build first so the moc-generated headers exist.
+  clang-tidy:
+    name: clang-tidy
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Qt 6 + clang-tidy
+        timeout-minutes: 10
+        run: |
+          sudo rm -f /var/lib/man-db/auto-update
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update -qq
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y -qq \
+            qt6-base-dev qt6-svg-dev qt6-qpa-plugins qt6-multimedia-dev qtkeychain-qt6-dev libqt6sql6-sqlite \
+            libmd4c-dev libmd4c-html0-dev libzip-dev libhunspell-dev hunspell-en-us fonts-noto-color-emoji \
+            libsodium-dev libgl1-mesa-dev cmake ninja-build clang clang-tidy pkg-config
+
+      - name: Configure
+        run: CC=clang CXX=clang++ cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DZMAIL_BUILD_TESTS=OFF
+
+      - name: Build (generates moc and ui headers)
+        run: cmake --build build
+
+      - name: Run clang-tidy over src/
+        run: |
+          mkdir -p tidy
+          status=0
+          run-clang-tidy-18 -p build -quiet -j "$(nproc)" "$PWD/src/.*\.cpp$" > tidy/clang-tidy.txt 2>&1 || status=$?
+          echo "run-clang-tidy exit status: $status"
+          warnings=$(grep -cE '^/.*: warning: ' tidy/clang-tidy.txt || true)
+          errors=$(grep -cE '^/.*: error: ' tidy/clang-tidy.txt || true)
+          {
+            echo '### clang-tidy'
+            echo "$warnings warnings, $errors errors (report only)"
+            echo
+            echo 'Top checks:'
+            echo '```'
+            grep -oE '\[[a-zA-Z0-9.,-]+\]$' tidy/clang-tidy.txt | sort | uniq -c | sort -rn | head -20
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload clang-tidy report
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: clang-tidy
+          path: tidy/

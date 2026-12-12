@@ -257,12 +257,10 @@ void MainWindow::onTrashFailed(const QString &id)
             m_undoDeleteAction->setEnabled(false);
         }
     }
-    const auto it = m_pendingTrash.constFind(id);
-    if (it == m_pendingTrash.constEnd()) {
+    if (!m_pendingTrash.contains(id)) {
         return;
     }
-    const PendingTrash p = *it;
-    m_pendingTrash.erase(it);
+    const PendingTrash p = m_pendingTrash.take(id); // removes the entry; no reference to it is kept
     if (p.mailbox == m_proxy->mailbox() && p.neighbour == currentListId()) {
         m_reselectAfterReload = id;
     }

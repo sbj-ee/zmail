@@ -9,6 +9,17 @@ published by `.github/workflows/release.yml` and signed with minisign (see
 status paragraph and on the
 [GitHub Releases](https://github.com/sbj-ee/zmail/releases) page.
 
+## 1.1.8 - 2026-12-12
+
+- Tidy: seven clang-tidy `performance-*` copy and move findings. Three
+  copies became references or `take()` (`ContactsWindow`, `ImapSyncEngine`,
+  `MainWindowMessageActions`, where `take()` also keeps the erased entry from
+  being referenced), two `const` locals that blocked a return move are no
+  longer `const` (`MailSession`, `SpellChecker`), one lambda captures `ids`
+  instead of a second copy (`MainWindow`), and one `std::move` that never
+  moved (`QQueue::enqueue` takes a const reference) is gone (`ImapClient`).
+  No behaviour change.
+
 ## 1.1.7 - 2026-12-12
 
 - Test: `QTest::qWaitFor` is `[[nodiscard]]`, and three places ignored its

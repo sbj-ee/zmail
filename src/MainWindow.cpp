@@ -1706,12 +1706,11 @@ void MainWindow::runFullTextSearch(const QString &text)
     zmail::SyncEngine *sync = m_live && m_session ? m_session->sync() : nullptr;
     if (sync && sync->supportsServerSearch()) {
         QPointer<MainWindow> guard(this);
-        const QStringList local = ids;
-        sync->serverSearch(trimmed, [guard, this, trimmed, local, fullText](const QStringList &found, const QString &error) {
+        sync->serverSearch(trimmed, [guard, this, trimmed, ids, fullText](const QStringList &found, const QString &error) {
             if (!guard || m_proxy->searchText().trimmed() != trimmed) {
                 return; // a newer search replaced this one
             }
-            QStringList merged = local;
+            QStringList merged = ids;
             for (const QString &id : found) {
                 if (!merged.contains(id)) {
                     merged.append(id);

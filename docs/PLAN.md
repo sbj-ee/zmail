@@ -65,14 +65,28 @@ Roughly in order. Nothing here is promised.
 
 1. **Accessibility:** accessible names and descriptions on the main widgets
    (1.1.2), then a screen-reader pass with Orca.
-2. **Split the giant files:** `MainWindow.cpp` (about 3k lines, plus its
-   split-out parts), `ImapSyncEngine.cpp`, `ComposeWindow.cpp` and
-   `GmailSyncEngine.cpp` should be broken into units with tests.
-3. **Ownership cleanup:** replace raw `new` with parent ownership or smart
+2. **Tests for the biggest coverage gaps, then split the giant files.** The
+   coverage job (since 1.1.5) shows where the tests are thin. At 1.1.5 the
+   most uncovered lines were in `ImapSyncEngine.cpp` (271), `MainWindow.cpp`
+   (232), `ComposeWindow.cpp` (180) and `GmailSyncEngine.cpp` (131), with
+   `ContactsWindow.cpp` the lowest at 75%. Write tests there first, then
+   break `MainWindow.cpp` (about 3k lines, plus its split-out parts),
+   `ImapSyncEngine.cpp`, `ComposeWindow.cpp` and `GmailSyncEngine.cpp` into
+   units. Raise the 88% line-coverage floor in `ci.yml` as it improves.
+3. **Encrypt the local cache.** It is plaintext SQLite (see "Local data").
+   SQLCipher with a key in the keyring is the natural route; check first that
+   a SQLCipher build works with FTS5 and Qt SQL on Ubuntu.
+4. **Small clang-tidy leftovers:** `performance-implicit-conversion-in-loop`
+   in `Update.cpp` and `modernize-loop-convert` in `ComposeWindow.cpp`. The
+   `NewDeleteLeaks` reports on parented `QActionGroup`s and the `NewDelete`
+   reports inside Qt's `qsharedpointer_impl.h` are probably false positives;
+   confirm before silencing. Once the report is short, make clang-tidy
+   fail the build (`WarningsAsErrors` in `.clang-tidy`).
+5. **Ownership cleanup:** replace raw `new` with parent ownership or smart
    pointers where the owner isn't obvious.
-4. **More off-thread work:** large attachment handling and send-side MIME
+6. **More off-thread work:** large attachment handling and send-side MIME
    building, if profiling shows they need it.
-5. **Packaging:** the `.deb` stays primary. Other formats (Flatpak, AppImage)
+7. **Packaging:** the `.deb` stays primary. Other formats (Flatpak, AppImage)
    only if someone asks.
-6. **Multiple accounts:** out of scope for now. The design assumes one account
+8. **Multiple accounts:** out of scope for now. The design assumes one account
    throughout (session, cache path, keyring entries).

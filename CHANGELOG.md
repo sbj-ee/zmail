@@ -9,6 +9,12 @@ published by `.github/workflows/release.yml` and signed with minisign (see
 status paragraph and on the
 [GitHub Releases](https://github.com/sbj-ee/zmail/releases) page.
 
+## 1.3.1 - 2026-12-12
+
+- Docs: `docs/PLAN.md` "Next" now lists tests for the biggest coverage gaps
+  ahead of splitting the large files, encrypting the local cache, and the
+  small clang-tidy leftovers. No change to zmail itself.
+
 ## 1.3.0 - 2026-12-12
 
 - Filters: a rule can **run a program** when mail arrives. Built to be safe to

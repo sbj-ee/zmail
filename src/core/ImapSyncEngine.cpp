@@ -271,15 +271,23 @@ void ImapSyncEngine::stop()
     m_wake->stop();
     m_clock->stop();
     m_imap.close();
-    m_busy = false;
+    markBusy(false);
     if (m_junk) {
         finishJunk(m_junk, tr("Stopped: the account was closed."));
     }
 }
 
+void ImapSyncEngine::markBusy(bool b)
+{
+    if (m_busy != b) {
+        m_busy = b;
+        emit busyChanged(b);
+    }
+}
+
 void ImapSyncEngine::setBusy(bool b, const QString &status)
 {
-    m_busy = b;
+    markBusy(b);
     if (!status.isEmpty()) {
         emit statusChanged(status);
     }
@@ -624,7 +632,7 @@ void ImapSyncEngine::runNext()
     m_opRunning = true;
     m_idleRenew->stop();
     m_poll->stop();
-    m_busy = true;
+    markBusy(true);
     QueuedOp op = std::move(m_ops.front());
     m_ops.pop_front();
     m_runningAbort = std::move(op.aborted);
@@ -651,7 +659,7 @@ void ImapSyncEngine::afterOps()
         if (gen != m_generation || m_opRunning || !m_ops.empty() || !m_connected) {
             return;
         }
-        m_busy = false;
+        markBusy(false);
         if (m_imap.hasCapability("IDLE")) {
             m_imap.idle();
             m_idleRenew->start(m_idleRenewMs);

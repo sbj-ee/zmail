@@ -51,8 +51,16 @@ public:
 
     void setMaxResumes(int n) { m_maxResumes = n; }
 
+    // A send() is under way (drafts don't count): the status bar's activity envelope.
+    bool isSending() const { return m_sending > 0; }
+
 signals:
     void progress(qint64 sent, qint64 total);
+    void sendingChanged(bool sending);
+
+protected:
+    // Counts one send until `cb` is called (once; later calls just pass through).
+    ResultCb trackSend(ResultCb cb);
 
 private:
     struct Job;
@@ -63,6 +71,7 @@ private:
 
     GmailClient *m_client;
     int m_maxResumes = 5;
+    int m_sending = 0;
 };
 
 } // namespace zmail

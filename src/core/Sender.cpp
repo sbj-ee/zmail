@@ -4,6 +4,7 @@
 #include "Log.h"
 
 #include <QJsonDocument>
+#include <QPointer>
 #include <QRegularExpression>
 #include <QTimer>
 
@@ -48,8 +49,26 @@ QJsonObject messageMeta(const QString &threadId)
 }
 } // namespace
 
+Sender::ResultCb Sender::trackSend(ResultCb cb)
+{
+    if (++m_sending == 1) {
+        emit sendingChanged(true);
+    }
+    QPointer<Sender> self(this);
+    auto counted = std::make_shared<bool>(true);
+    return [self, counted, cb = std::move(cb)](const Result &r) {
+        if (std::exchange(*counted, false) && self && --self->m_sending == 0) {
+            emit self->sendingChanged(false);
+        }
+        if (cb) {
+            cb(r);
+        }
+    };
+}
+
 void Sender::send(const QByteArray &mime, const QString &threadId, ResultCb cb)
 {
+    cb = trackSend(std::move(cb));
     auto job = std::make_shared<Job>();
     job->mime = mime;
     job->threadId = threadId;

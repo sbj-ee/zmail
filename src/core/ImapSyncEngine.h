@@ -180,6 +180,7 @@ private:
     void handleUntagged(const ImapUntagged &u);
     void scheduleIncremental();
     void setBusy(bool b, const QString &status = {});
+    void markBusy(bool b); // sets m_busy; emits busyChanged when it changes
     void notYet(const QString &what);
     Folder *folder(const QString &labelId);
     QByteArray selectCmd(const Folder &f) const;

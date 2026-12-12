@@ -4,6 +4,7 @@
 
 #include "AboutDialog.hpp"
 #include "ui/UpdateManager.h"
+#include "ui/ActivityEnvelope.h"
 #include "core/QuietHours.h"
 #include "core/RuleCommand.h"
 #include "core/MailCache.h"
@@ -587,6 +588,17 @@ void MainWindow::buildMenus()
     notify->setChecked(m_notify);
     notify->setToolTip(tr("Show a desktop notification when mail arrives and zmail isn't in front"));
     connect(notify, &QAction::toggled, this, &MainWindow::setNotifyOn);
+    QAction *animate = view->addAction(tr("&Animate Mail Activity"));
+    animate->setObjectName(QStringLiteral("actionAnimateActivity"));
+    animate->setCheckable(true);
+    animate->setChecked(QSettings().value(QLatin1String(zmail::ui::ActivityEnvelope::kSettingKey), true).toBool());
+    animate->setToolTip(tr("A small envelope flies in the status bar while mail is being fetched or sent"));
+    connect(animate, &QAction::toggled, this, [this](bool on) {
+        QSettings().setValue(QLatin1String(zmail::ui::ActivityEnvelope::kSettingKey), on);
+        if (m_envelope) {
+            m_envelope->setAnimationOn(on);
+        }
+    });
     QMenu *readDelay = view->addMenu(tr("&Mark Messages as Read"));
     readDelay->setObjectName(QStringLiteral("menuMarkReadDelay"));
     auto *markReadGroup = new QActionGroup(this);
@@ -1050,7 +1062,10 @@ void MainWindow::buildStatusBar()
     m_vacationLabel->setObjectName(QStringLiteral("vacationLabel"));
     m_vacationLabel->setToolTip(tr("Gmail is answering your mail automatically. Settings \u203a Vacation Responder changes it."));
     m_vacationLabel->hide();
+    m_envelope = new zmail::ui::ActivityEnvelope(this);
+    m_envelope->setAnimationOn(QSettings().value(QLatin1String(zmail::ui::ActivityEnvelope::kSettingKey), true).toBool());
     statusBar()->addWidget(row, 1);
+    statusBar()->addPermanentWidget(m_envelope);
     statusBar()->addPermanentWidget(m_vacationLabel);
     statusBar()->addPermanentWidget(m_countLabel);
     updateSyncLabel();

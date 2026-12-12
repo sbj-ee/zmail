@@ -11,7 +11,9 @@
 #include "core/ReplyBuilder.h"
 #include "core/Signatures.h"
 #include "core/SizeFormat.h"
+#include "core/Sender.h"
 #include "core/SyncEngine.h"
+#include "ui/ActivityEnvelope.h"
 #include "core/SnoozeTimes.h"
 #include "ui/ComposeWindow.h"
 #include "ui/ConnectDialog.h"
@@ -160,6 +162,16 @@ void MainWindow::attachSync()
         }
     });
     connect(sync, &zmail::SyncEngine::messagesChanged, m_reloadTimer, qOverload<>(&QTimer::start));
+    // The status bar's envelope: in while fetching, out while sending. Connected
+    // to the envelope (not this) so nothing reaches it once it is gone.
+    connect(sync, &zmail::SyncEngine::busyChanged, m_envelope, &zmail::ui::ActivityEnvelope::setReceiving);
+    m_envelope->setReceiving(sync->isBusy());
+    if (zmail::Sender *sender = m_session->sender()) {
+        connect(sender, &zmail::Sender::sendingChanged, m_envelope, &zmail::ui::ActivityEnvelope::setSending);
+        // A sender closed mid-send (sign out) never reports the end.
+        connect(sender, &QObject::destroyed, m_envelope, [env = m_envelope]() { env->setSending(false); });
+        m_envelope->setSending(sender->isSending());
+    }
     connect(sync, &zmail::SyncEngine::newMail, this, [this](const QStringList &ids) {
         const QString problem = applyRulesToNewMail(ids); // each one's filter, and the sound
         const QString arrived = ids.size() == 1 ? tr("1 new message") : tr("%1 new messages").arg(ids.size());

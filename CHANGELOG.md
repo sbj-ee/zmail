@@ -9,6 +9,16 @@ published by `.github/workflows/release.yml` and signed with minisign (see
 status paragraph and on the
 [GitHub Releases](https://github.com/sbj-ee/zmail/releases) page.
 
+## 1.1.5 - 2026-12-12
+
+- CI: a new `Coverage` job builds with `-DZMAIL_COVERAGE=ON` (GCC + gcov),
+  runs the whole ctest suite and publishes a gcovr summary, HTML report and
+  Cobertura XML as an artifact. It reports only; there is no threshold yet.
+- CI: a new `clang-tidy` job runs the checks in `.clang-tidy` over `src/` and
+  uploads the findings. It is report-only for now (it doesn't fail the build)
+  so the backlog can be worked down before it becomes a gate.
+- Build: `ZMAIL_COVERAGE` option. No change to zmail itself.
+
 ## 1.1.4 - 2026-12-09
 
 - Test: tst_imapextras `tooManyConnectionsBacksOffThenSyncs` failed now and

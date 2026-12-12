@@ -1,0 +1,25 @@
+# clang-tidy profile for zmail. CI's `clang-tidy` job runs this over src/ and
+# reports; it does not fail the build yet. Tighten (WarningsAsErrors) once the
+# backlog is down. Qt-heavy code means the ownership checks are noisy: raw
+# `new` with a QObject parent is fine, so cppcoreguidelines-owning-memory is
+# deliberately left out until there's a way to tell parented from unparented.
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-exception-escape,
+  -bugprone-narrowing-conversions,
+  clang-analyzer-*,
+  -clang-analyzer-optin.core.EnumCastOutOfRange,
+  performance-*,
+  -performance-no-int-to-ptr,
+  modernize-use-nullptr,
+  modernize-use-override,
+  modernize-loop-convert,
+  misc-redundant-expression,
+  misc-unused-using-decls,
+  readability-container-contains,
+  readability-container-size-empty,
+  readability-redundant-smartptr-get
+WarningsAsErrors: ''
+HeaderFilterRegex: '.*/zmail/src/.*'

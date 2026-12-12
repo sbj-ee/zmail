@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.21)
 # Single source of truth for the version: bump ONLY the VERSION here.
 # configure_file() turns it into generated/version.hpp (window title, About,
 # update checks); CPack names the .deb from PROJECT_VERSION.
-project(zmail VERSION 1.1.4 LANGUAGES CXX)
+project(zmail VERSION 1.1.5 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -29,6 +29,22 @@ if(ZMAIL_SANITIZE)
   add_link_options(-fsanitize=address,undefined)
 endif()
 
+# Line/branch coverage with gcov (GCC): CI's coverage job builds with this and
+# reports with gcovr. Unoptimised so the numbers map onto source lines.
+option(ZMAIL_COVERAGE "Instrument everything for gcov coverage (GCC, Debug)" OFF)
+if(ZMAIL_COVERAGE)
+  if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    message(FATAL_ERROR "ZMAIL_COVERAGE needs GCC (gcov)")
+  endif()
+  if(ZMAIL_SANITIZE OR ZMAIL_FUZZ)
+    message(FATAL_ERROR "ZMAIL_COVERAGE doesn't combine with ZMAIL_SANITIZE or ZMAIL_FUZZ")
+  endif()
+  # Atomic counter updates: zmail's tests use threads, and plain updates race and
+  # give gcov negative hit counts (GCC bug 68080).
+  add_compile_options(--coverage -O0 -fno-inline -fprofile-update=atomic)
+  add_link_options(--coverage)
+endif()
+
 # libFuzzer harnesses (fuzz/): clang only, normally with ZMAIL_SANITIZE. Every
 # target gets coverage instrumentation; only the fuzzers link libFuzzer's main.
 option(ZMAIL_FUZZ "Build the libFuzzer harnesses in fuzz/ (clang)" OFF)
@@ -47,7 +63,7 @@ endif()
 # result (tools/check-hardening.sh). Fortify needs optimisation and doesn't mix
 # with the sanitizers, so it is left out of Debug and sanitizer builds.
 option(ZMAIL_HARDEN "Build with exploit-mitigation compiler and linker flags" ON)
-if(ZMAIL_HARDEN AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND NOT ZMAIL_SANITIZE AND NOT ZMAIL_FUZZ)
+if(ZMAIL_HARDEN AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND NOT ZMAIL_SANITIZE AND NOT ZMAIL_FUZZ AND NOT ZMAIL_COVERAGE)
   include(CheckPIESupported)
   check_pie_supported(LANGUAGES CXX)
   set(CMAKE_POSITION_INDEPENDENT_CODE ON)

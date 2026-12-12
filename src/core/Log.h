@@ -8,6 +8,7 @@
 Q_DECLARE_LOGGING_CATEGORY(lcAuth)
 Q_DECLARE_LOGGING_CATEGORY(lcSync)
 Q_DECLARE_LOGGING_CATEGORY(lcGmail)
+Q_DECLARE_LOGGING_CATEGORY(lcFilter)
 
 namespace zmail {
 // "ya29.a0Af…" -> "ya29…(73 chars)": enough to tell tokens apart, useless to steal.

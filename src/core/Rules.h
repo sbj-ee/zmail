@@ -16,7 +16,7 @@ namespace zmail {
 //  - colour the message's row in the list (applies to every listed message),
 //  - when the message arrives, or on Message > Filter Messages: flag it in a
 //    colour, move it to a folder, mark it read,
-//  - when it arrives: play a sound of its own, or none.
+//  - when it arrives: play a sound of its own, or none, and/or run a program.
 
 struct RuleCondition
 {
@@ -38,6 +38,11 @@ struct Rule
     QString sound;   // empty: the usual new-mail sound; "none": silence; else a .wav path
     QString moveTo;  // Gmail label id of a folder; empty: stays put
     bool markRead = false;
+    // When it arrives (not on Filter Messages): run this program (an absolute
+    // path) with these arguments, if Settings > Filters allows programs. See
+    // core/RuleCommand.h for what that means.
+    QString command;
+    QString commandArgs;
 
     bool operator==(const Rule &) const = default;
     bool hasArrivalActions() const { return !flag.isEmpty() || !moveTo.isEmpty() || markRead; }

@@ -38,6 +38,9 @@ public:
     void addCondition();
     void removeCondition(int index);
 
+    // OK also saves "Let filters run programs" (QSettings, not rules.json).
+    void accept() override;
+
 signals:
     void previewSound(const QString &sound); // a rule's sound, to be played now
 
@@ -68,6 +71,9 @@ private:
     QComboBox *m_sound = nullptr;
     QComboBox *m_moveTo = nullptr;
     QCheckBox *m_markRead = nullptr;
+    QLineEdit *m_command = nullptr;
+    QLineEdit *m_commandArgs = nullptr;
+    QCheckBox *m_allowCommands = nullptr;
 };
 
 } // namespace zmail::ui

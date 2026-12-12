@@ -9,6 +9,18 @@ published by `.github/workflows/release.yml` and signed with minisign (see
 status paragraph and on the
 [GitHub Releases](https://github.com/sbj-ee/zmail/releases) page.
 
+## 1.3.0 - 2026-12-12
+
+- Filters: a rule can **run a program** when mail arrives. Built to be safe to
+  leave on: it does nothing until *Let filters run programs* is ticked (kept
+  in zmail's settings, so a rules file can't enable it); no shell (the
+  program is an absolute path to an executable file, the arguments are plain
+  words); the message is passed only in `ZMAIL_*` environment variables,
+  never on the command line; at most five run at once, each is killed after
+  a minute, and its output is dropped. Never run by Message > Filter
+  Messages. New `core/RuleCommand`, with tests that run real scripts,
+  including a subject full of shell syntax that stays text.
+
 ## 1.2.0 - 2026-12-12
 
 - Sound: **Settings > Sounds > Quiet hours** mutes the new-mail sound between

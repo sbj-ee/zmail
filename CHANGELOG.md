@@ -9,6 +9,14 @@ published by `.github/workflows/release.yml` and signed with minisign (see
 status paragraph and on the
 [GitHub Releases](https://github.com/sbj-ee/zmail/releases) page.
 
+## 1.1.7 - 2026-12-12
+
+- Test: `QTest::qWaitFor` is `[[nodiscard]]`, and three places ignored its
+  result, so a timeout went unnoticed (GCC's `-Wunused-result`, seen in the
+  coverage build). `tst_smtp` and `tst_imapextras` now mark the send result
+  as "timed out", as `Rig::send()` already did, and `dialogshot` warns with
+  the line number. No change to zmail itself.
+
 ## 1.1.6 - 2026-12-12
 
 - Hardening (no reachable failure today, found by clang-tidy):

@@ -10,6 +10,7 @@
 //   zmail_dialogshot <outdir> contacts   contacts-settings-menu.png, contacts-window.png, contacts-edit-legacy.png
 //   zmail_dialogshot <outdir> imap-extras   imap-throttled.png (Gmail's connection limit, backing off),
 //                                    imap-snoozed.png, imap-from-name.png
+#include <source_location>
 #include "core/MailSession.h"
 #include "core/TokenStore.h"
 #include "core/ConnectionTester.h"
@@ -68,6 +69,15 @@ void fill(ui::AppPasswordDialog &d, const QString &pw)
     d.findChild<QLineEdit *>(QStringLiteral("displayNameEdit"))->setText(QStringLiteral("Alex Morgan"));
     d.findChild<QLineEdit *>(QStringLiteral("emailEdit"))->setText(QStringLiteral("alex.morgan@example.com"));
     d.findChild<QLineEdit *>(QStringLiteral("appPasswordEdit"))->setText(pw);
+}
+// Wait for a condition; a timeout is only warned about (this is a screenshot
+// tool, and the shot is still worth taking), but it is never silently ignored.
+template <class F>
+void waitFor(F cond, int ms, std::source_location loc = std::source_location::current())
+{
+    if (!QTest::qWaitFor(cond, ms)) {
+        qWarning("dialogshot: timed out after %d ms waiting at line %u", ms, unsigned(loc.line()));
+    }
 }
 bool waitTest(ui::AppPasswordDialog &d)
 {
@@ -170,7 +180,7 @@ int main(int argc, char *argv[])
         if (extras) {
             auto *eng = qobject_cast<ImapSyncEngine *>(session.sync());
             eng->setBackoffScaleForTests(0.05); // 60 s -> 3 s, time for the shot
-            QTest::qWaitFor([&] { return eng->lastLimit() == ServerLimits::Kind::TooManyConnections; }, 5000);
+            waitFor([&] { return eng->lastLimit() == ServerLimits::Kind::TooManyConnections; }, 5000);
             QTest::qWait(400);
             w.grab().save(out + QStringLiteral("/imap-throttled.png"));
             std::printf("%s\n", qPrintable(out + QStringLiteral("/imap-throttled.png")));
@@ -208,7 +218,7 @@ int main(int argc, char *argv[])
             for (int i = 1; i < 3 && i < inbox.size(); ++i) {
                 sync->snooze(inbox.at(i).id, tomorrow);
             }
-            QTest::qWaitFor([&] { return !sync->isBusy(); }, 5000);
+            waitFor([&] { return !sync->isBusy(); }, 5000);
             openBox(QStringLiteral("Snoozed"));
             if (list && list->model()->rowCount() > 0) {
                 list->setCurrentIndex(list->model()->index(0, 0));
@@ -271,7 +281,7 @@ int main(int argc, char *argv[])
                 session.cache()->addQueued(q);
             }
             w.findChild<QAction *>(QStringLiteral("actionSendQueued"))->trigger();
-            QTest::qWaitFor([&] { return smtp.delivered.size() == 2 && session.cache()->queued().isEmpty(); }, 10000);
+            waitFor([&] { return smtp.delivered.size() == 2 && session.cache()->queued().isEmpty(); }, 10000);
             QTest::qWait(1500);
             const QString status = w.statusBar()->currentMessage();
             openBox(QStringLiteral("Out"));
@@ -298,7 +308,7 @@ int main(int argc, char *argv[])
             sync->setFlag(idOf("Spare parts order"), QStringLiteral("red"));
             sync->trashMany({idOf("Lunch on Thursday?"), idOf("free drink")});
             sync->markRead(idOf("safety stand-down"));
-            QTest::qWaitFor([&] { return !sync->isBusy(); }, 5000);
+            waitFor([&] { return !sync->isBusy(); }, 5000);
             w.statusBar()->showMessage(QStringLiteral("Starred 1, moved 2 to Trash, marked 1 read on imap.gmail.com (fake)"));
             snap("imap-starred-trashed.png");
             auto *search = w.findChild<QLineEdit *>(QStringLiteral("searchBox"));
@@ -308,7 +318,7 @@ int main(int argc, char *argv[])
             snap("imap-search.png");
             search->clear();
             QSignalSpy got(sync, &SyncEngine::newMail);
-            QTest::qWaitFor([&] { return imap.anyIdling(); }, 5000);
+            waitFor([&] { return imap.anyIdling(); }, 5000);
             const QByteArray pdf("%PDF-1.4 fake demo bytes\n");
             imap.deliver("From: Jordan Kim <jordan.kim@example.net>\r\nTo: alex.morgan@example.com\r\n"
                          "Subject: Breaker spec sheet (attachment over IMAP)\r\nMIME-Version: 1.0\r\n"
@@ -331,7 +341,7 @@ int main(int argc, char *argv[])
         w.grab().save(out + QStringLiteral("/imap-mainwindow.png"));
         std::printf("%s\n", qPrintable(out + QStringLiteral("/imap-mainwindow.png")));
         QSignalSpy newMail(session.sync(), &SyncEngine::newMail);
-        QTest::qWaitFor([&] { return imap.anyIdling(); }, 5000);
+        waitFor([&] { return imap.anyIdling(); }, 5000);
         imap.deliver(test::FakeImapServer::makeMessage(QStringLiteral("Nia Okafor"), QStringLiteral("nia@example.org"),
                                                        QStringLiteral("Pushed by IDLE: crew roster for Friday"),
                                                        QStringLiteral("Roster attached below. This arrived over IMAP IDLE.")));

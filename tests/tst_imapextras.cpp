@@ -224,7 +224,9 @@ private slots:
                 out = r;
                 done = true;
             });
-            QTest::qWaitFor([&] { return done; }, 15000);
+            if (!QTest::qWaitFor([&] { return done; }, 15000)) {
+                out.err.message = QStringLiteral("timed out");
+            }
             return out;
         };
         smtp.greetings = {"421 4.7.0 Try again later, closing connection.", "421 4.3.0 Temporary System Problem."};

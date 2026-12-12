@@ -84,7 +84,9 @@ struct Rig
             out = r;
             done = true;
         });
-        QTest::qWaitFor([&] { return done; }, 10000);
+        if (!QTest::qWaitFor([&] { return done; }, 10000)) {
+            out.err.message = QStringLiteral("timed out");
+        }
         return out;
     }
     bool onServer(const QString &hexId)

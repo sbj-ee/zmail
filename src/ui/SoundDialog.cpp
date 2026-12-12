@@ -15,6 +15,7 @@
 #include <QMediaDevices>
 #include <QPushButton>
 #include <QSoundEffect>
+#include <QTimeEdit>
 #include <QVBoxLayout>
 
 namespace zmail::ui {
@@ -99,6 +100,28 @@ SoundDialog::SoundDialog(NewMailSound *sound, QWidget *parent)
 
     lay->addWidget(group);
 
+    m_quietGroup = new QGroupBox(tr("Quiet hours"), this);
+    m_quietGroup->setObjectName(QStringLiteral("quietHoursGroup"));
+    auto *ql = new QHBoxLayout(m_quietGroup);
+    m_quietEnable = new QCheckBox(tr("&Mute the new-mail sound from"), m_quietGroup);
+    m_quietEnable->setObjectName(QStringLiteral("quietHoursCheck"));
+    m_quietFrom = new QTimeEdit(m_quietGroup);
+    m_quietFrom->setObjectName(QStringLiteral("quietFromEdit"));
+    m_quietFrom->setDisplayFormat(QStringLiteral("HH:mm"));
+    m_quietTo = new QTimeEdit(m_quietGroup);
+    m_quietTo->setObjectName(QStringLiteral("quietToEdit"));
+    m_quietTo->setDisplayFormat(QStringLiteral("HH:mm"));
+    ql->addWidget(m_quietEnable);
+    ql->addWidget(m_quietFrom);
+    ql->addWidget(new QLabel(tr("to"), m_quietGroup));
+    ql->addWidget(m_quietTo);
+    ql->addStretch(1);
+    m_quietGroup->setToolTip(tr("Between these times new mail doesn't play a sound (a window such as 22:00 to 07:00 "
+                                "crosses midnight). Desktop notifications are not affected."));
+    connect(m_quietEnable, &QCheckBox::toggled, m_quietFrom, &QWidget::setEnabled);
+    connect(m_quietEnable, &QCheckBox::toggled, m_quietTo, &QWidget::setEnabled);
+    lay->addWidget(m_quietGroup);
+
     m_sentGroup = new QGroupBox(tr("Sent mail"), this);
     m_sentGroup->setObjectName(QStringLiteral("sentSoundGroup"));
     auto *sl = new QHBoxLayout(m_sentGroup);
@@ -128,6 +151,8 @@ SoundDialog::SoundDialog(NewMailSound *sound, QWidget *parent)
     connect(m_browse, &QPushButton::clicked, this, &SoundDialog::browse);
     connect(m_default, &QPushButton::clicked, this, &SoundDialog::resetDefault);
     connect(m_test, &QPushButton::clicked, this, &SoundDialog::test);
+
+    setQuietHours(zmail::QuietHours::load());
 
     if (m_sound) {
         setSoundEnabled(m_sound->isEnabled());
@@ -259,8 +284,27 @@ void SoundDialog::showError(const QString &message)
     m_error->show();
 }
 
+zmail::QuietHours SoundDialog::quietHours() const
+{
+    zmail::QuietHours q;
+    q.enabled = m_quietEnable->isChecked();
+    q.from = m_quietFrom->time();
+    q.to = m_quietTo->time();
+    return q;
+}
+
+void SoundDialog::setQuietHours(const zmail::QuietHours &q)
+{
+    m_quietEnable->setChecked(q.enabled);
+    m_quietFrom->setTime(q.from);
+    m_quietTo->setTime(q.to);
+    m_quietFrom->setEnabled(q.enabled);
+    m_quietTo->setEnabled(q.enabled);
+}
+
 void SoundDialog::save() const
 {
+    quietHours().save();
     if (m_sent) {
         m_sent->setEnabled(m_sentEnable->isChecked());
     }

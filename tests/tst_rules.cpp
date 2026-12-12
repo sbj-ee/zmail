@@ -5,6 +5,7 @@
 #include "MainWindow.hpp"
 #include "core/MailCache.h"
 #include "core/MailSession.h"
+#include "core/QuietHours.h"
 #include "core/Rules.h"
 #include "core/SyncEngine.h"
 #include "core/TokenStore.h"
@@ -117,7 +118,11 @@ private slots:
         QSettings().clear();
         applyTheme(ThemeMode::Light);
     }
-    void init() { QFile::remove(Rules::defaultPath()); }
+    void init()
+    {
+        QFile::remove(Rules::defaultPath());
+        QSettings().remove(QLatin1String(QuietHours::kEnabledKey));
+    }
     void cleanupTestCase() { QFile::remove(Rules::defaultPath()); }
 
     void conditionsMatchHeaders()
@@ -144,6 +149,40 @@ private slots:
         QVERIFY(hit("subject", "regex", "^q\\d+\\s"));
         QVERIFY(!hit("subject", "regex", "(unclosed"));      // a broken pattern matches nothing
         QVERIFY(hit("nonsense", "contains", "priya"));       // an unknown field reads as From
+    }
+
+    void labelConditionsSeeIdsAndNames()
+    {
+        const QHash<QString, QString> user{{QStringLiteral("Label_7"), QStringLiteral("Receipts/2026")}};
+        const QStringList names = Rules::labelNames({QStringLiteral("INBOX"), QStringLiteral("CATEGORY_PROMOTIONS"),
+                                                     QStringLiteral("IMPORTANT"), QStringLiteral("Label_7")},
+                                                    user);
+        // Ids stay, and each gets a name you'd type.
+        QVERIFY(names.contains(QStringLiteral("CATEGORY_PROMOTIONS")));
+        QVERIFY(names.contains(QStringLiteral("Promotions")));
+        QVERIFY(names.contains(QStringLiteral("Important")));
+        QVERIFY(names.contains(QStringLiteral("Inbox")));
+        QVERIFY(names.contains(QStringLiteral("Label_7")));
+        QVERIFY(names.contains(QStringLiteral("Receipts/2026")));
+        QVERIFY(!names.contains(QStringLiteral("2026"))); // a path is not split
+
+        RuleMessage m;
+        m.labels = names;
+        const auto hit = [&m](const char *op, const char *value) {
+            return Rules::matches(RuleCondition{QStringLiteral("label"), QString::fromLatin1(op), QString::fromLatin1(value)}, m);
+        };
+        QVERIFY(hit("is", "promotions"));              // case doesn't matter
+        QVERIFY(hit("is", "Receipts/2026"));
+        QVERIFY(hit("contains", "receipts"));
+        QVERIFY(hit("startsWith", "Receipts/"));
+        QVERIFY(!hit("is", "Receipts"));               // `is` is the whole label
+        QVERIFY(!hit("is", "Social"));
+        QVERIFY(hit("notContains", "social"));         // none of the labels has it
+        QVERIFY(!hit("notContains", "promotions"));
+        // No labels at all: nothing contains, everything "does not contain".
+        m.labels.clear();
+        QVERIFY(!hit("contains", "inbox"));
+        QVERIFY(hit("notContains", "inbox"));
     }
 
     void allAnyAndFirstMatchWins()
@@ -181,6 +220,7 @@ private slots:
         Rule r = rule(QStringLiteral("Family \"home\""), QStringLiteral("from"), QStringLiteral("endsWith"), QStringLiteral("@example.net>"));
         r.matchAny = true;
         r.conditions.append({QStringLiteral("subject"), QStringLiteral("regex"), QStringLiteral("^re:")});
+        r.conditions.append({QStringLiteral("label"), QStringLiteral("is"), QStringLiteral("Promotions")}); // must survive a reload
         r.color = QStringLiteral("#188038");
         r.flag = QStringLiteral("green");
         r.sound = QStringLiteral("/tmp/thunk.wav");
@@ -291,6 +331,64 @@ private slots:
         d.removeCurrentRule();
         QCOMPARE(d.rules().size(), 1);
         QCOMPARE(d.currentRule(), 0);
+    }
+
+    void labelFilterSilencesLabelledMail()
+    {
+        Live f;
+        f.g.listen();
+        f.g.seedSystemLabels();
+        f.g.addLabel({QStringLiteral("Label_7"), QStringLiteral("Receipts"), QStringLiteral("user"), {}});
+        f.seed(QStringLiteral("Ruth <ruth@example.net>"), QStringLiteral("Already here"), {QStringLiteral("INBOX")}, 30); // not new mail
+        QVERIFY(f.open());
+        Rules r;
+        r.rules.append(rule(QStringLiteral("Receipts are quiet"), QStringLiteral("label"), QStringLiteral("is"), QStringLiteral("Receipts")));
+        r.rules.last().sound = QString::fromLatin1(kRuleSoundNone);
+        f.w->setRules(r.rules);
+
+        const int plays = f.w->newMailSound()->playCount();
+        f.seed(QStringLiteral("Shop <shop@example.com>"), QStringLiteral("Your receipt"),
+               {QStringLiteral("INBOX"), QStringLiteral("UNREAD"), QStringLiteral("Label_7")}, 0);
+        f.session->sync()->pollNow(true);
+        QTRY_VERIFY_WITH_TIMEOUT(f.session->cache()->listing(100).size() == 2, 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(!f.session->sync()->isBusy(), 10000); // a poll while busy is skipped
+        QCOMPARE(f.w->newMailSound()->playCount(), plays); // labelled: the filter's "No sound"
+
+        f.seed(QStringLiteral("Ruth <ruth@example.net>"), QStringLiteral("Hello"), {QStringLiteral("INBOX"), QStringLiteral("UNREAD")}, 0);
+        f.session->sync()->pollNow(true);
+        QTRY_COMPARE_WITH_TIMEOUT(f.w->newMailSound()->playCount(), plays + 1, 10000); // unlabelled: the usual sound
+    }
+
+    void quietHoursMuteTheSoundButNotTheNotification()
+    {
+        Live f;
+        f.g.listen();
+        f.g.seedSystemLabels();
+        f.seed(QStringLiteral("Ruth <ruth@example.net>"), QStringLiteral("Already here"), {QStringLiteral("INBOX")}, 30); // not new mail
+        QVERIFY(f.open());
+        QStringList notes;
+        f.w->setNotifySink([&notes](const QString &summary, const QString &body) { notes << summary + QStringLiteral(" | ") + body; });
+        QTRY_VERIFY_WITH_TIMEOUT(!f.session->sync()->isBusy(), 10000);
+        QTest::qWait(500); // let the window finish settling, or it takes the focus back after hide()
+        f.w->hide();
+        QTRY_VERIFY(!QApplication::activeWindow());
+
+        QuietHours q; // a window around now, so this holds at any time of day (and across midnight)
+        q.enabled = true;
+        q.from = QTime::currentTime().addSecs(-3600);
+        q.to = QTime::currentTime().addSecs(3600);
+        q.save();
+        const int plays = f.w->newMailSound()->playCount();
+        f.seed(QStringLiteral("Ruth <ruth@example.net>"), QStringLiteral("Late"), {QStringLiteral("INBOX"), QStringLiteral("UNREAD")}, 0);
+        f.session->sync()->pollNow(true);
+        QTRY_COMPARE_WITH_TIMEOUT(notes.size(), 1, 10000); // still announced...
+        QCOMPARE(f.w->newMailSound()->playCount(), plays);  // ...but silent
+
+        q.enabled = false; // morning
+        q.save();
+        f.seed(QStringLiteral("Ruth <ruth@example.net>"), QStringLiteral("Morning"), {QStringLiteral("INBOX"), QStringLiteral("UNREAD")}, 0);
+        f.session->sync()->pollNow(true);
+        QTRY_COMPARE_WITH_TIMEOUT(f.w->newMailSound()->playCount(), plays + 1, 10000);
     }
 
     void filtersColourRowsAndActOnArrival()

@@ -55,6 +55,7 @@ zmail_add_test(tst_remoteimages)
 zmail_add_test(tst_sound)
 zmail_add_test(tst_junk)
 zmail_add_test(tst_snooze)
+zmail_add_test(tst_quiethours) # quiet hours: the window (incl. across midnight) and its settings
 zmail_add_test(tst_rules) # filters: matching, storage, the editor, what they do to mail
 zmail_add_test(tst_extras) # unsubscribe, read delay, vacation responder, invitations, sent sound
 zmail_add_test(tst_sanitizer) # corpus + seeded random property tests

@@ -1,8 +1,10 @@
 #pragma once
 
+#include <QHash>
 #include <QJsonObject>
 #include <QList>
 #include <QString>
+#include <QStringList>
 
 namespace zmail {
 
@@ -18,7 +20,7 @@ namespace zmail {
 
 struct RuleCondition
 {
-    QString field = QStringLiteral("from"); // from | to | subject | any (any of the three)
+    QString field = QStringLiteral("from"); // from | to | subject | any (any of the three) | label
     QString op = QStringLiteral("contains"); // contains | notContains | is | startsWith | endsWith | regex
     QString value;
     bool operator==(const RuleCondition &) const = default;
@@ -47,6 +49,7 @@ struct RuleMessage
     QString from; // "Name <address>"
     QString to;
     QString subject;
+    QStringList labels; // Gmail labels, by id and by name (see Rules::labelNames)
 };
 
 inline constexpr const char *kRuleSoundNone = "none";
@@ -55,6 +58,11 @@ class Rules
 {
 public:
     static QString defaultPath(); // <config>/rules.json
+
+    // What a `label` condition looks at: each label's id ("CATEGORY_PROMOTIONS",
+    // "Label_12") and a name to type ("Promotions"; a user label's own name from
+    // userNames, id -> name).
+    static QStringList labelNames(const QStringList &labelIds, const QHash<QString, QString> &userNames);
 
     // A missing file is an empty list (true); unreadable or not JSON is false
     // and leaves the list as it was.

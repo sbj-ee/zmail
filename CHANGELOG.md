@@ -9,6 +9,19 @@ published by `.github/workflows/release.yml` and signed with minisign (see
 status paragraph and on the
 [GitHub Releases](https://github.com/sbj-ee/zmail/releases) page.
 
+## 1.2.0 - 2026-12-12
+
+- Sound: **Settings > Sounds > Quiet hours** mutes the new-mail sound between
+  two times each day (a window may cross midnight, such as 22:00 to 07:00).
+  It mutes a filter's own sound too; desktop notifications still appear. Off
+  by default. New `core/QuietHours`.
+- Filters: a **Label** condition. A rule can match a message's Gmail labels by
+  name or id (`Promotions`, `Important`, `Receipts/2026`,
+  `CATEGORY_PROMOTIONS`), which gives a label its own sound, or silence, or
+  colour, or move. It applies to row colours, new mail and Message > Filter
+  Messages alike. (`rules.json` loading knows the new field, so a Label
+  filter is still one after a restart; a test saves and reloads one.)
+
 ## 1.1.8 - 2026-12-12
 
 - Tidy: seven clang-tidy `performance-*` copy and move findings. Three

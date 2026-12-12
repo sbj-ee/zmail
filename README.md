@@ -5,7 +5,7 @@ new mail, per sender or per rule, the way Eudora did.
 
 ![zmail with an app-password account (fake server, made-up mail)](docs/screenshots/imap-mainwindow.png)
 
-**Version 1.1.8.** Linux amd64, packaged as a `.deb`. Release history is in
+**Version 1.2.0.** Linux amd64, packaged as a `.deb`. Release history is in
 [CHANGELOG.md](CHANGELOG.md) (and, before 0.9.0, on the
 [Releases](https://github.com/sbj-ee/zmail/releases) page).
 
@@ -40,7 +40,7 @@ macOS (`.dmg`) or Windows build.
 1. Download the three files into one folder, e.g. with the GitHub CLI:
 
    ```sh
-   gh release download v1.1.8 --repo sbj-ee/zmail
+   gh release download v1.2.0 --repo sbj-ee/zmail
    ```
 
 2. Check the signature on `SHA256SUMS` with zmail's release key
@@ -62,7 +62,7 @@ macOS (`.dmg`) or Windows build.
 4. Install it (apt pulls in the Qt 6 libraries it needs):
 
    ```sh
-   sudo apt install ./zmail_1.1.8_amd64.deb
+   sudo apt install ./zmail_1.2.0_amd64.deb
    ```
 
 Start **zmail** from the app menu, then connect your account (below). Later
@@ -195,7 +195,7 @@ sudo apt install qt6-base-dev qt6-svg-dev qt6-multimedia-dev qtkeychain-qt6-dev 
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ctest --test-dir build --output-on-failure
-cd build && cpack -G DEB   # zmail_1.1.8_amd64.deb
+cd build && cpack -G DEB   # zmail_1.2.0_amd64.deb
 ```
 
 The version lives only in `project(zmail VERSION ...)` in `CMakeLists.txt`.
@@ -235,13 +235,18 @@ OAuth and Gmail endpoints (`tests/mock/MockGoogle`).
   **Delete Folder** (the label only; its mail is kept).
 - **Filters** (Settings → Filters), as in Eudora: an ordered list of rules,
   and the first one that matches a message applies. A rule matches on From,
-  To or Subject (contains, is, starts or ends with, a regular expression;
-  all or any of its conditions) and can colour the message's row, flag it,
+  To, Subject or **Label** (contains, is, starts or ends with, a regular
+  expression; all or any of its conditions) and can colour the message's row, flag it,
   move it to a folder, mark it read, and play its own sound or none when it
   arrives. Colours show on every matching message; the rest happens when
   mail arrives, or on **Message → Filter Messages** (Ctrl+Alt+J) for the
   selection. Right-click a message → **Make Filter** starts one from its
   sender. Rules are kept in `rules.json` in zmail's config folder.
+  A **Label** condition looks at the message's Gmail labels, by name or id:
+  `Promotions`, `Important`, `Receipts/2026` (a label of your own), or
+  `CATEGORY_PROMOTIONS`. *Label is Promotions* with the sound set to *none*
+  keeps promotions quiet; a rule with a sound of its own gives a label its
+  own chime.
 - Eudora's **Mailbox** and **Transfer** menus list your mailboxes and
   folders: Mailbox goes to one (Ctrl+1 for In, Ctrl+2 for Sent), Transfer
   moves the selected messages to one, also from the right-click menu.
@@ -457,6 +462,10 @@ lets you **Browse…** for a custom `.wav`,
 **Default** resets to the bundled sound, and **Test** previews the current
 choice. A missing or unreadable custom file falls back to the built-in chime
 (`assets/sounds/new-mail.wav`, also embedded in the binary via Qt resources).
+
+**Settings → Sounds → Quiet hours** mutes the new-mail sound between two
+times each day (for example 22:00 to 07:00; a window may cross midnight). It
+mutes a filter's own sound too. Desktop notifications, if on, still appear.
 
 A message that leaves (Send, or File → Send Queued Messages) plays a short
 "swoosh" (`assets/sounds/sent.wav`). **Settings → Sounds → Sent mail** turns

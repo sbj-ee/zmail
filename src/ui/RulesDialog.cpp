@@ -31,7 +31,8 @@ QList<Choice> fieldChoices()
     return {{"from", RulesDialog::tr("From")},
             {"to", RulesDialog::tr("To")},
             {"subject", RulesDialog::tr("Subject")},
-            {"any", RulesDialog::tr("From, To or Subject")}};
+            {"any", RulesDialog::tr("From, To or Subject")},
+            {"label", RulesDialog::tr("Label")}};
 }
 
 QList<Choice> opChoices()

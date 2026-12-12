@@ -4,6 +4,7 @@
 
 #include "AboutDialog.hpp"
 #include "ui/UpdateManager.h"
+#include "core/QuietHours.h"
 #include "core/MailCache.h"
 #include "core/MailSession.h"
 #include "core/Unsubscribe.h"
@@ -2698,9 +2699,22 @@ bool MainWindow::applyRule(const zmail::Rule &rule, const QString &messageId)
 }
 
 namespace {
-zmail::RuleMessage ruleMessage(const zmail::CachedMessage &c)
+// Gmail label id -> name for the user's own labels, for a filter's "Label" condition.
+QHash<QString, QString> userLabelNames(const zmail::MailCache *cache)
+{
+    QHash<QString, QString> names;
+    for (const zmail::CachedLabel &l : cache->labels()) {
+        if (l.type == QLatin1String("user")) {
+            names.insert(l.id, l.name);
+        }
+    }
+    return names;
+}
+
+zmail::RuleMessage ruleMessage(const zmail::CachedMessage &c, const QHash<QString, QString> &names)
 {
     zmail::RuleMessage m;
+    m.labels = zmail::Rules::labelNames(c.labels, names);
     m.from = c.fromName.isEmpty() ? c.fromAddr : QStringLiteral("%1 <%2>").arg(c.fromName, c.fromAddr);
     m.to = c.to;
     m.subject = c.subject;
@@ -2714,12 +2728,13 @@ void MainWindow::applyRulesToNewMail(const QStringList &ids)
     // decides; otherwise the usual one.
     QString sound;
     if (m_live && m_session && m_session->cache()) {
+        const QHash<QString, QString> labelNames = userLabelNames(m_session->cache());
         for (const QString &id : ids) {
             const zmail::CachedMessage c = m_session->cache()->summary(id);
             if (c.id.isEmpty()) {
                 continue;
             }
-            const zmail::Rule *rule = m_rules.match(ruleMessage(c));
+            const zmail::Rule *rule = m_rules.match(ruleMessage(c, labelNames));
             if (!rule) {
                 continue;
             }
@@ -2732,7 +2747,11 @@ void MainWindow::applyRulesToNewMail(const QStringList &ids)
     if (sound == QLatin1String(zmail::kRuleSoundNone)) {
         return; // a filter asked for quiet: no sound, no notification
     }
-    sound.isEmpty() ? m_sound->play() : m_sound->playFile(sound);
+    // Quiet hours (Settings > Sounds) mute the sound, a filter's own included;
+    // the desktop notification is separate and still shows.
+    if (!zmail::QuietHours::load().activeNow()) {
+        sound.isEmpty() ? m_sound->play() : m_sound->playFile(sound);
+    }
     notifyNewMail(ids);
 }
 
@@ -2805,9 +2824,10 @@ void MainWindow::filterSelected()
         return;
     }
     int changed = 0;
+    const QHash<QString, QString> labelNames = userLabelNames(m_session->cache());
     for (const QString &id : selectedMessageIds()) {
         const zmail::CachedMessage c = m_session->cache()->summary(id);
-        const zmail::Rule *rule = c.id.isEmpty() ? nullptr : m_rules.match(ruleMessage(c));
+        const zmail::Rule *rule = c.id.isEmpty() ? nullptr : m_rules.match(ruleMessage(c, labelNames));
         if (rule && applyRule(*rule, id)) {
             ++changed;
         }

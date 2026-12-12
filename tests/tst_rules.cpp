@@ -220,6 +220,7 @@ private slots:
         Rule r = rule(QStringLiteral("Family \"home\""), QStringLiteral("from"), QStringLiteral("endsWith"), QStringLiteral("@example.net>"));
         r.matchAny = true;
         r.conditions.append({QStringLiteral("subject"), QStringLiteral("regex"), QStringLiteral("^re:")});
+        r.conditions.append({QStringLiteral("label"), QStringLiteral("is"), QStringLiteral("Promotions")}); // must survive a reload
         r.color = QStringLiteral("#188038");
         r.flag = QStringLiteral("green");
         r.sound = QStringLiteral("/tmp/thunk.wav");

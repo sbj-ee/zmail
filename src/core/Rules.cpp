@@ -137,7 +137,7 @@ QJsonObject Rules::toJson(const QList<Rule> &rules)
 QList<Rule> Rules::fromJson(const QJsonObject &doc)
 {
     static const QStringList fields{QStringLiteral("from"), QStringLiteral("to"), QStringLiteral("subject"),
-                                    QStringLiteral("any")};
+                                    QStringLiteral("any"), QStringLiteral("label")};
     static const QStringList ops{QStringLiteral("contains"), QStringLiteral("notContains"), QStringLiteral("is"),
                                  QStringLiteral("startsWith"), QStringLiteral("endsWith"), QStringLiteral("regex")};
     QList<Rule> out;

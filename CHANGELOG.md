@@ -19,7 +19,8 @@ status paragraph and on the
   name or id (`Promotions`, `Important`, `Receipts/2026`,
   `CATEGORY_PROMOTIONS`), which gives a label its own sound, or silence, or
   colour, or move. It applies to row colours, new mail and Message > Filter
-  Messages alike.
+  Messages alike. (`rules.json` loading knows the new field, so a Label
+  filter is still one after a restart; a test saves and reloads one.)
 
 ## 1.1.8 - 2026-12-12
 

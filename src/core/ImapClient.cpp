@@ -402,7 +402,7 @@ void ImapClient::submit(Pending p)
         }
         return;
     }
-    m_queue.enqueue(std::move(p));
+    m_queue.enqueue(p); // QQueue::enqueue takes a const reference; a move was never happening
     if (m_idleState == IdleState::On) {
         m_idleState = IdleState::Stopping;
         m_socket->write("DONE\r\n");

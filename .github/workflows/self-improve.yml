@@ -1,0 +1,77 @@
+# Self-improve (staged): once a week, Claude reads the latest coverage and
+# clang-tidy reports from main's CI, picks ONE small item and opens a PR on a
+# bot/* branch for a human to review. It never merges anything: there is no
+# auto-merge step. See docs/SELF-IMPROVE.md for setup, the guardrails
+# (tools/check-bot-pr.sh, enforced by bot-guard.yml) and the kill switch.
+name: Self-improve
+
+on:
+  schedule:
+    - cron: '0 6 * * 1' # Mondays 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: read
+
+concurrency:
+  group: self-improve
+  cancel-in-progress: false
+
+jobs:
+  improve:
+    name: Open one improvement PR
+    # Kill switch: set the repository variable SELF_IMPROVE_ENABLED to 'true'
+    # to run; unset it or set anything else to stop.
+    if: vars.SELF_IMPROVE_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      # A token that can push and open PRs but has no `workflow` scope, so the
+      # bot can't change workflows. It also makes CI run on the bot's PRs
+      # (pushes made with the default GITHUB_TOKEN don't trigger workflows).
+      GH_TOKEN: ${{ secrets.BOT_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.BOT_TOKEN }}
+
+      - name: Skip if a bot PR is already open
+        id: gate
+        run: |
+          open="$(gh pr list --state open --json headRefName --jq '[.[] | select(.headRefName | startswith("bot/"))] | length')"
+          echo "open bot PRs: $open"
+          if [ "$open" -gt 0 ]; then echo "run=false" >> "$GITHUB_OUTPUT"; else echo "run=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Fetch the latest coverage and clang-tidy reports from main
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          id="$(gh run list --workflow CI --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId')"
+          echo "CI run: $id"
+          mkdir -p reports
+          gh run download "$id" -n coverage -D reports/coverage
+          gh run download "$id" -n clang-tidy -D reports/clang-tidy
+
+      - name: Install Qt 6 + build tools
+        if: steps.gate.outputs.run == 'true'
+        timeout-minutes: 10
+        run: |
+          sudo rm -f /var/lib/man-db/auto-update
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update -qq
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y -qq \
+            qt6-base-dev qt6-svg-dev qt6-qpa-plugins qt6-multimedia-dev qtkeychain-qt6-dev libqt6sql6-sqlite \
+            libmd4c-dev libmd4c-html0-dev libzip-dev libhunspell-dev hunspell-en-us fonts-noto-color-emoji \
+            libsodium-dev libgl1-mesa-dev cmake ninja-build g++ gcovr pkg-config
+
+      - name: Let Claude pick one item and open a PR
+        if: steps.gate.outputs.run == 'true'
+        uses: anthropics/claude-code-action@55f40d5a5f8e26ab89392273c9ba4aa91db07a19 # v1.0.295
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ secrets.BOT_TOKEN }}
+          prompt: Follow the instructions in .github/self-improve/PROMPT.md exactly.
+          claude_args: >-
+            --max-turns 80
+            --allowedTools "Read,Grep,Glob,Edit,Write,Bash(git:*),Bash(cmake:*),Bash(ninja:*),Bash(ctest:*),Bash(gcovr:*),Bash(sh tools/check-bot-pr.sh:*),Bash(gh pr create:*),Bash(gh pr list:*)"

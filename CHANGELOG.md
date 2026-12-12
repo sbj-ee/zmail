@@ -9,6 +9,16 @@ published by `.github/workflows/release.yml` and signed with minisign (see
 status paragraph and on the
 [GitHub Releases](https://github.com/sbj-ee/zmail/releases) page.
 
+## 1.1.7 - 2026-12-12
+
+- CI: a staged self-improve workflow. Once a week Claude reads main's
+  coverage and clang-tidy reports, picks one small item and opens a `bot/*`
+  PR for review; nothing is merged automatically. The guardrails are code in
+  `tools/check-bot-pr.sh` (protected paths, size cap, version bump and
+  changelog, no deleted tests or suppressions), run by `Bot guard` on every
+  `bot/*` PR. Off until the `SELF_IMPROVE_ENABLED` variable is `true`. See
+  `docs/SELF-IMPROVE.md`. No change to zmail itself.
+
 ## 1.1.6 - 2026-12-12
 
 - Hardening (no reachable failure today, found by clang-tidy):

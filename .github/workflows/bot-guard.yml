@@ -1,0 +1,35 @@
+# Guardrails for pull requests from the self-improve bot (bot/* branches); see
+# docs/SELF-IMPROVE.md. The rules are in tools/check-bot-pr.sh.
+#
+# pull_request_target on purpose: it runs THIS file as it is on the base
+# branch, so a bot PR can't weaken the guard by editing the workflow. The job
+# never runs code from the PR. It only reads the PR's diff as data, with the
+# checker script taken from the base branch for the same reason.
+name: Bot guard
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    name: Bot guard
+    if: startsWith(github.head_ref, 'bot/') && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check the PR against the guardrails (checker from the base branch)
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git fetch --no-tags origin "$BASE_REF"
+          git show "origin/$BASE_REF:tools/check-bot-pr.sh" > "$RUNNER_TEMP/check-bot-pr.sh"
+          sh "$RUNNER_TEMP/check-bot-pr.sh" "origin/$BASE_REF" HEAD

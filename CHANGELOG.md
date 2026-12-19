@@ -9,6 +9,15 @@ published by `.github/workflows/release.yml` and signed with minisign (see
 status paragraph and on the
 [GitHub Releases](https://github.com/sbj-ee/zmail/releases) page.
 
+## 1.4.1 - 2026-12-19
+
+- Compose: contact suggestions in **To**, **Cc** and **Bcc** now appear for the
+  second, third and later recipients too, not only the first. Picking a
+  suggestion (click, Enter or Tab) replaces only the address being typed and
+  keeps the earlier recipients, with clean `, ` spacing; a quoted display name
+  that contains a comma stays one recipient. An empty address after a comma,
+  or no matches, closes the popup.
+
 ## 1.4.0 - 2026-12-12
 
 - Status bar: an **activity envelope**. While zmail fetches mail (a sync,

@@ -383,17 +383,18 @@ private slots:
         auto *cc = c.findChild<QLineEdit *>(QStringLiteral("fieldCc"));
         to->setFocus();
         QTest::keyClicks(to, QStringLiteral("ad"));
-        QVERIFY(to->completer());
-        QCOMPARE(to->completer()->model()->index(0, 0).data().toString(), QStringLiteral("ada")); // the nickname, first
+        auto *toComp = to->findChild<QCompleter *>(QStringLiteral("fieldToCompleter"));
+        QVERIFY(toComp);
+        QCOMPARE(toComp->completionModel()->index(0, 0).data().toString(), QStringLiteral("ada")); // the nickname, first
         QTest::keyClicks(to, QStringLiteral("a"));
         // Not left yet: what will be sent is already the address.
         QCOMPARE(c.message().to, QStringLiteral("Ada Lovelace <ada@example.org>"));
         // Leaving the field writes it out.
-        to->completer()->popup()->hide();
+        toComp->popup()->hide();
         cc->setFocus();
         QTRY_COMPARE(to->text(), QStringLiteral("Ada Lovelace <ada@example.org>"));
         QTest::keyClicks(cc, QStringLiteral("crew, someone@example.net"));
-        cc->completer()->popup()->hide();
+        cc->findChild<QCompleter *>(QStringLiteral("fieldCcCompleter"))->popup()->hide();
         to->setFocus();
         QTRY_COMPARE(cc->text(), QStringLiteral("Ada Lovelace <ada@example.org>, Cy Vance <cy@example.com>, someone@example.net"));
         // A word that is no nickname is left as typed.

@@ -19,6 +19,7 @@
 #include "core/SpellChecker.h"
 #include "version.hpp"
 
+#include <QAbstractItemView>
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
@@ -27,6 +28,7 @@
 #include <QComboBox>
 #include <QDragEnterEvent>
 #include <QDropEvent>
+#include <QEvent>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -49,6 +51,7 @@
 #include <QRadioButton>
 #include <QStringListModel>
 #include <QMenu>
+#include <QModelIndex>
 #include <QMessageBox>
 #include <QMimeData>
 #include <QProgressBar>
@@ -1132,6 +1135,88 @@ void ComposeWindow::insertQuote()
     doc->setModified(false);
 }
 
+namespace {
+
+// Tab in an address field while its suggestion popup is open takes the
+// highlighted suggestion, like Enter does, instead of moving to the next
+// field. The completer only sees keys sent to the field, and while its popup
+// is open the popup has the keyboard.
+class RecipientTabFilter : public QObject
+{
+public:
+    explicit RecipientTabFilter(QCompleter *completer)
+        : QObject(completer)
+        , m_completer(completer)
+    {
+    }
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override // NOLINT
+    {
+        if (event->type() == QEvent::KeyPress && m_completer->popup()->isVisible()) {
+            const auto *key = static_cast<QKeyEvent *>(event);
+            if (key->key() == Qt::Key_Tab && key->modifiers() == Qt::NoModifier) {
+                const QModelIndex current = m_completer->popup()->currentIndex();
+                const QModelIndex pick = current.isValid() ? current : m_completer->completionModel()->index(0, 0);
+                const QString choice = pick.data(m_completer->completionRole()).toString();
+                m_completer->popup()->hide();
+                if (!choice.isEmpty()) {
+                    emit m_completer->activated(choice);
+                }
+                return true;
+            }
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
+private:
+    QCompleter *m_completer;
+};
+
+// The address in a To/Cc/Bcc field that the cursor is in: from just after the
+// separator before it (or 0) to the separator after it (or the end). Commas
+// and semicolons inside "quotes" or <angle brackets> don't separate.
+struct RecipientSpan {
+    int start = 0;
+    int end = 0;
+};
+
+RecipientSpan recipientSpan(const QString &text, int cursor)
+{
+    cursor = std::clamp(cursor, 0, int(text.size()));
+    QList<int> seps; // positions of the separating commas and semicolons
+    bool quoted = false;
+    int angle = 0;
+    for (int i = 0; i < text.size(); ++i) {
+        const QChar c = text.at(i);
+        if (c == QLatin1Char('\\') && quoted && i + 1 < text.size()) {
+            ++i;
+            continue;
+        }
+        if (c == QLatin1Char('"')) {
+            quoted = !quoted;
+        } else if (!quoted && c == QLatin1Char('<')) {
+            ++angle;
+        } else if (!quoted && c == QLatin1Char('>')) {
+            angle = std::max(0, angle - 1);
+        } else if (!quoted && angle == 0 && (c == QLatin1Char(',') || c == QLatin1Char(';'))) {
+            seps << i;
+        }
+    }
+    RecipientSpan span{0, int(text.size())};
+    for (const int sep : seps) {
+        if (sep < cursor) {
+            span.start = sep + 1;
+        } else {
+            span.end = sep;
+            break;
+        }
+    }
+    return span;
+}
+
+} // namespace
+
 // ---- live mode ---------------------------------------------------------------------
 
 void ComposeWindow::setSession(MailSession *session)
@@ -1150,24 +1235,73 @@ void ComposeWindow::setSession(MailSession *session)
             auto install = [store](QLineEdit *edit) {
                 auto *model = new QStringListModel(edit);
                 auto *comp = new QCompleter(model, edit);
+                comp->setObjectName(edit->objectName() + QStringLiteral("Completer"));
                 comp->setCaseSensitivity(Qt::CaseInsensitive);
-                comp->setFilterMode(Qt::MatchStartsWith);
-                edit->setCompleter(comp);
-                QObject::connect(edit, &QLineEdit::textEdited, edit, [store, model, edit](const QString &text) {
-                    // Complete the last address fragment after a comma.
-                    QString frag = text.section(QLatin1Char(','), -1).trimmed();
+                // ContactStore::autocomplete() already matches and ranks, and
+                // it matches names that don't start the text ("priya@...").
+                // The popup shows every row of the model as it is.
+                comp->setCompletionMode(QCompleter::UnfilteredPopupCompletion);
+                // Not edit->setCompleter(): that filters on, and on activation
+                // replaces, the whole line, so after the first "recipient, "
+                // nothing matched and a pick wiped the earlier recipients.
+                // Attached with setWidget() only, the completer still handles
+                // Up/Down/Enter/Escape while its popup is open (Tab is handled
+                // by RecipientTabFilter), and the field's text is only changed
+                // below.
+                comp->setWidget(edit);
+                auto *tabFilter = new RecipientTabFilter(comp);
+                edit->installEventFilter(tabFilter);
+                comp->popup()->installEventFilter(tabFilter);
+                QObject::connect(edit, &QLineEdit::textEdited, edit, [store, model, comp, edit](const QString &) {
+                    // Complete the address the cursor is in.
+                    const RecipientSpan span = recipientSpan(edit->text(), edit->cursorPosition());
+                    QString frag = edit->text().mid(span.start, span.end - span.start).trimmed();
                     if (frag.contains(QLatin1Char('<'))) {
                         frag = frag.section(QLatin1Char('<'), -1);
                     }
                     QStringList rows;
-                    for (const AutocompleteHit &h : store->autocomplete(frag, 12)) {
-                        rows << (h.email.isEmpty() ? h.displayName // a nickname or category, written out below
-                                 : h.displayName.isEmpty()
-                                     ? h.email
-                                     : QStringLiteral("%1 <%2>").arg(h.displayName, h.email));
+                    if (!frag.isEmpty()) {
+                        for (const AutocompleteHit &h : store->autocomplete(frag, 12)) {
+                            rows << (h.email.isEmpty() ? h.displayName // a nickname or category, written out below
+                                     : h.displayName.isEmpty()
+                                         ? h.email
+                                         : QStringLiteral("%1 <%2>").arg(h.displayName, h.email));
+                        }
                     }
                     model->setStringList(rows);
+                    if (rows.isEmpty()) {
+                        comp->popup()->hide();
+                    } else {
+                        comp->complete();
+                    }
                 });
+                // A suggestion replaces only the address being typed.
+                QObject::connect(comp, qOverload<const QString &>(&QCompleter::activated), edit,
+                                 [comp, edit](const QString &choice) {
+                                     comp->popup()->hide();
+                                     const QString text = edit->text();
+                                     const RecipientSpan span = recipientSpan(text, edit->cursorPosition());
+                                     QString before = text.left(span.start);
+                                     // Keep a typed separator, with one space after it.
+                                     while (before.endsWith(QLatin1Char(' ')) || before.endsWith(QLatin1Char('\t'))) {
+                                         before.chop(1);
+                                     }
+                                     if (!before.isEmpty()) {
+                                         before += QLatin1Char(' ');
+                                     }
+                                     QString after = text.mid(span.end);
+                                     int cursor = int(before.size() + choice.size());
+                                     if (after.isEmpty()) {
+                                         // The last address: ready for the next one.
+                                         after = QStringLiteral(", ");
+                                         cursor += 2;
+                                     }
+                                     edit->setText(before + choice + after);
+                                     edit->setCursorPosition(cursor);
+                                     edit->setModified(true);
+                                 });
+                // Leaving the field closes the popup.
+                QObject::connect(edit, &QLineEdit::editingFinished, comp, [comp]() { comp->popup()->hide(); });
                 // Nicknames (a contact's, or a category's name for everyone in
                 // it) are written out when the field is left.
                 QObject::connect(edit, &QLineEdit::editingFinished, edit, [store, edit]() {

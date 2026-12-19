@@ -1,4 +1,8 @@
 #include "ui/StationeryDialog.h"
+#include "core/ContactStore.h"
+#include "core/MailSession.h"
+#include "core/TokenStore.h"
+#include "mock/MockGoogle.h"
 #include "core/Stationery.h"
 #include "core/Limits.h"
 #include "ui/ComposeWindow.h"
@@ -6,6 +10,12 @@
 
 #include <QFile>
 #include <QLineEdit>
+#include <QCompleter>
+#include <QAbstractItemView>
+#include <QStringListModel>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <memory>
 #include <QTemporaryDir>
 #include <QPushButton>
 #include <QPlainTextEdit>
@@ -18,6 +28,62 @@
 #include <QtTest>
 
 using zmail::limits::SizeLevel;
+
+
+namespace {
+
+// A signed-in session against the in-process mock Gmail, so the compose
+// window has a contacts store. Synthetic example.com addresses only.
+struct SignedIn
+{
+    zmail::test::MockGoogle g;
+    zmail::MemoryTokenStore store;
+    std::unique_ptr<zmail::MailSession> session;
+
+    SignedIn()
+    {
+        g.listen();
+        g.seedSystemLabels();
+        zmail::SessionOptions o;
+        o.client.status = zmail::ClientConfig::LoadStatus::Ok;
+        o.client.config = g.clientConfig();
+        o.store = &store;
+        o.apiBase = g.apiBase();
+        o.revokeUri = g.revokeUri();
+        o.cachePathOverride = QStringLiteral(":memory:");
+        o.contactsPathOverride = QStringLiteral(":memory:");
+        o.rememberAccount = false;
+        o.pollIntervalMs = 3600 * 1000;
+        o.browserOpener = [](const QUrl &u) {
+            static QNetworkAccessManager nam;
+            QNetworkReply *r = nam.get(QNetworkRequest(u));
+            QObject::connect(r, &QNetworkReply::finished, r, &QObject::deleteLater);
+            return true;
+        };
+        session = std::make_unique<zmail::MailSession>(o);
+        session->signIn();
+    }
+    bool ready()
+    {
+        return QTest::qWaitFor([this] { return session->contacts() != nullptr; }, 10000) &&
+               QTest::qWaitFor([this] { return session->state() == zmail::MailSession::State::SignedIn; }, 10000);
+    }
+};
+
+// Types text at the end of the field the way a user does (each key emits textEdited).
+void typeAtEnd(QLineEdit *edit, const QString &text)
+{
+    edit->setFocus();
+    edit->setCursorPosition(int(edit->text().size()));
+    QTest::keyClicks(edit, text);
+}
+
+QStringList suggestions(QCompleter *comp)
+{
+    return static_cast<QStringListModel *>(comp->model())->stringList();
+}
+
+} // namespace
 
 class TstCompose : public QObject
 {
@@ -50,7 +116,7 @@ private slots:
         ComposeWindow c;
         c.loadSampleReply();
         QVERIFY(c.windowTitle().startsWith(QStringLiteral("Re: Q4 budget review")));
-        QVERIFY(c.windowTitle().endsWith(QStringLiteral("zmail 1.4.0")));
+        QVERIFY(c.windowTitle().endsWith(QStringLiteral("zmail 1.4.1")));
     }
 
     void sizeMeterLevelsAndSendBlocking()
@@ -162,6 +228,149 @@ private slots:
                                            QStringLiteral("Invoice"), QStringLiteral("Please find the invoice attached.")}));
         QVERIFY(!w.saveAsStationery(QStringLiteral("  ")));
         QFile::remove(zmail::StationeryStore::defaultPath());
+    }
+
+    // To/Cc/Bcc suggestions for the 1st, 2nd and 3rd recipient; a pick
+    // replaces only the address being typed.
+    void recipientAutocomplete_data()
+    {
+        QTest::addColumn<QString>("field");
+        QTest::newRow("To") << QStringLiteral("fieldTo");
+        QTest::newRow("Cc") << QStringLiteral("fieldCc");
+        QTest::newRow("Bcc") << QStringLiteral("fieldBcc");
+    }
+
+    void recipientAutocomplete()
+    {
+        QFETCH(QString, field);
+        SignedIn live;
+        QVERIFY(live.ready());
+        zmail::ContactStore *contacts = live.session->contacts();
+        QVERIFY(contacts);
+        contacts->addLocalContact(QStringLiteral("Alice Adams"), QStringLiteral("alice@example.com"));
+        contacts->addLocalContact(QStringLiteral("Bob Brown"), QStringLiteral("bob@example.com"));
+        contacts->addLocalContact(QStringLiteral("Carol Clark"), QStringLiteral("carol@example.com"));
+        contacts->addLocalContact(QStringLiteral("Zoe Zimmer"), QStringLiteral("zoe@example.com"));
+
+        ComposeWindow w;
+        w.setSession(live.session.get());
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto *edit = w.findChild<QLineEdit *>(field);
+        QVERIFY(edit);
+        auto *comp = edit->findChild<QCompleter *>(field + QStringLiteral("Completer"));
+        QVERIFY(comp);
+
+        const QString alice = QStringLiteral("Alice Adams <alice@example.com>");
+        const QString bob = QStringLiteral("Bob Brown <bob@example.com>");
+        const QString carol = QStringLiteral("Carol Clark <carol@example.com>");
+        const auto pick = [&](const QString &choice) {
+            QVERIFY(suggestions(comp).contains(choice));
+            // What the popup does when a row is chosen (click, Enter or Tab).
+            emit comp->activated(choice);
+        };
+        const auto popupShown = [&] { return comp->popup()->isVisible(); };
+
+        // 1st recipient.
+        typeAtEnd(edit, QStringLiteral("ali"));
+        QVERIFY(suggestions(comp).contains(alice));
+        QVERIFY(popupShown());
+        pick(alice);
+        QCOMPARE(edit->text(), alice + QStringLiteral(", "));
+        QCOMPARE(edit->cursorPosition(), int(edit->text().size()));
+        QVERIFY(!popupShown());
+
+        // 2nd recipient, after a comma (this used to show nothing).
+        typeAtEnd(edit, QStringLiteral("b"));
+        QVERIFY(suggestions(comp).contains(bob));
+        QVERIFY(popupShown());
+        typeAtEnd(edit, QStringLiteral("ob"));
+        QVERIFY(suggestions(comp).contains(bob));
+        QVERIFY(popupShown());
+        pick(bob);
+        QCOMPARE(edit->text(), alice + QStringLiteral(", ") + bob + QStringLiteral(", "));
+        QCOMPARE(edit->cursorPosition(), int(edit->text().size()));
+        QVERIFY(!popupShown());
+
+        // A trailing comma with nothing after it: no suggestions, popup closed.
+        typeAtEnd(edit, QStringLiteral("c"));
+        QVERIFY(popupShown());
+        QTest::keyClick(edit, Qt::Key_Backspace);
+        QCOMPARE(edit->text(), alice + QStringLiteral(", ") + bob + QStringLiteral(", "));
+        QVERIFY(suggestions(comp).isEmpty());
+        QVERIFY(!popupShown());
+
+        // 3rd recipient, with extra spaces after the comma.
+        typeAtEnd(edit, QStringLiteral("  car"));
+        QVERIFY(suggestions(comp).contains(carol));
+        QVERIFY(popupShown());
+        pick(carol);
+        QCOMPARE(edit->text(), alice + QStringLiteral(", ") + bob + QStringLiteral(", ") + carol + QStringLiteral(", "));
+        QVERIFY(!popupShown());
+
+        // No match: popup closed.
+        typeAtEnd(edit, QStringLiteral("qqq"));
+        QVERIFY(suggestions(comp).isEmpty());
+        QVERIFY(!popupShown());
+        edit->clear();
+
+        // Editing the 1st recipient of three replaces only that one.
+        edit->setText(QStringLiteral("ali, ") + bob + QStringLiteral(", ") + carol);
+        edit->setFocus();
+        edit->setCursorPosition(3);
+        QTest::keyClick(edit, Qt::Key_C);
+        QTest::keyClick(edit, Qt::Key_Backspace);
+        QCOMPARE(edit->text(), QStringLiteral("ali, ") + bob + QStringLiteral(", ") + carol);
+        QVERIFY(suggestions(comp).contains(alice));
+        QVERIFY(popupShown());
+        pick(alice);
+        QCOMPARE(edit->text(), alice + QStringLiteral(", ") + bob + QStringLiteral(", ") + carol);
+        QCOMPARE(edit->cursorPosition(), int(alice.size()));
+
+        // Editing the 2nd recipient of three replaces only that one.
+        edit->setText(alice + QStringLiteral(", bo, ") + carol);
+        edit->setFocus();
+        edit->setCursorPosition(int(alice.size()) + 4);
+        QTest::keyClick(edit, Qt::Key_B);
+        QTest::keyClick(edit, Qt::Key_Backspace);
+        QVERIFY(suggestions(comp).contains(bob));
+        pick(bob);
+        QCOMPARE(edit->text(), alice + QStringLiteral(", ") + bob + QStringLiteral(", ") + carol);
+
+        // A quoted display name with a comma in it stays one recipient.
+        const QString quoted = QStringLiteral("\"Zimmer, Zoe\" <zoe@example.com>");
+        edit->setText(quoted + QStringLiteral(", bo"));
+        typeAtEnd(edit, QStringLiteral("b"));
+        QTest::keyClick(edit, Qt::Key_Backspace);
+        QVERIFY(suggestions(comp).contains(bob));
+        pick(bob);
+        QCOMPARE(edit->text(), quoted + QStringLiteral(", ") + bob + QStringLiteral(", "));
+
+        // Keyboard: Down then Enter picks the highlighted row, keeping earlier recipients.
+        edit->setText(alice + QStringLiteral(", "));
+        typeAtEnd(edit, QStringLiteral("bob"));
+        QVERIFY(popupShown());
+        // While the popup is open it has the keyboard, so the keys go to it.
+        QVERIFY(comp->popup()->hasFocus());
+        QTest::keyClick(comp->popup(), Qt::Key_Down);
+        QVERIFY(popupShown());
+        QTest::keyClick(comp->popup(), Qt::Key_Return);
+        QCOMPARE(edit->text(), alice + QStringLiteral(", ") + bob + QStringLiteral(", "));
+        QVERIFY(!popupShown());
+
+        // Tab picks the highlighted row too.
+        typeAtEnd(edit, QStringLiteral("car"));
+        QVERIFY(popupShown());
+        QTest::keyClick(comp->popup(), Qt::Key_Tab);
+        QCOMPARE(edit->text(), alice + QStringLiteral(", ") + bob + QStringLiteral(", ") + carol + QStringLiteral(", "));
+        QVERIFY(!popupShown());
+
+        // Escape closes the popup and leaves the text alone.
+        typeAtEnd(edit, QStringLiteral("car"));
+        QVERIFY(popupShown());
+        QTest::keyClick(comp->popup()->hasFocus() ? static_cast<QWidget *>(comp->popup()) : edit, Qt::Key_Escape);
+        QVERIFY(!popupShown());
+        QVERIFY(edit->text().endsWith(QStringLiteral(", car")));
     }
 };
 

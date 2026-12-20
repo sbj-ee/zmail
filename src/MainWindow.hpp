@@ -290,6 +290,9 @@ private:
     void showContacts();
     void addSenderToContacts();
     void addToContacts(const QString &name, const QString &address); // unless already there
+    // Right-click on a person in a message header (From, To, Cc, Bcc).
+    void wireHeaderContacts(zmail::ui::MessageView *view);
+    void editHeaderContact(const QString &name, const QString &email);
     void trashMessage(QString id); // single id (Message window); list actions use trashSelected
     void trashSelected();
     void trashMessages(const QStringList &ids);

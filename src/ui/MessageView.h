@@ -3,11 +3,14 @@
 #include <QColor>
 #include <QDateTime>
 #include <QStringList>
+
+#include <functional>
 #include <QWidget>
 
 class QFrame;
 class QGridLayout;
 class QLabel;
+class QMenu;
 class QPushButton;
 class QTextDocument;
 class QTimer;
@@ -23,6 +26,7 @@ struct ViewMessage
     QString from;          // display form, e.g. "Middleton Vet <x@example.com>"
     QString to;
     QString cc;
+    QString bcc;           // only a message zmail sent itself can show its Bcc
     QString subject;
     QDateTime date;
     QString label;         // Gmail label swatch, "" = none
@@ -103,11 +107,27 @@ public:
     bool preparingBody() const { return m_preparing; }
     void showFullLayout();
 
+    // Whether an address is in Contacts (case ignored), so the header's
+    // right-click menu offers Edit Contact… instead of Add to Contacts….
+    // Without it, every address counts as not in Contacts.
+    void setContactLookup(std::function<bool(const QString &email)> lookup);
+    // The header's right-click menu for a point in the From, To, Cc or Bcc
+    // value label (label coordinates): Add to Contacts… or Edit Contact… for
+    // the person under the point, then Copy Email Address, then Copy (with a
+    // selection) and Select All. Null when the point isn't on a person. The
+    // caller owns the menu. Public for the tests.
+    QMenu *headerAddressMenu(QLabel *value, const QPoint &pos);
+    // Which person of `header` is drawn under `pos` in its value label, or -1.
+    int headerAddressIndexAt(const QLabel *value, const QPoint &pos) const;
+
 signals:
     void zoomChanged(qreal zoom);
     void mailtoRequested(const QUrl &url); // a mailto: link in the body
     void unsubscribeRequested(const QString &messageId); // the Unsubscribe button
     void bodyPrepared(); // an off-thread body preparation finished and was shown
+    // Right-click on one person in From, To, Cc or Bcc, then Add to
+    // Contacts… (that person isn't a contact yet) or Edit Contact… (they are).
+    void headerContactRequested(const QString &name, const QString &email);
 
 protected:
     bool eventFilter(QObject *obj, QEvent *ev) override;
@@ -166,6 +186,7 @@ private:
     int m_renders = 0;
     bool m_rendering = false;
     bool m_empty = true;
+    std::function<bool(const QString &)> m_contactLookup;
 };
 
 } // namespace zmail::ui

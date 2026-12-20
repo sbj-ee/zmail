@@ -135,6 +135,8 @@ public:
     // Local-only contact from a sender (never writes to Google).
     QString addLocalContact(const QString &displayName, const QString &email);
     bool hasEmail(const QString &email) const; // some contact, hidden or not, has this address
+    // The contact (hidden or not) that has this address, case ignored; "" if none.
+    QString contactIdForEmail(const QString &email) const;
 
     void setTrusted(const QString &email, bool trusted);
     bool isTrusted(const QString &email) const;

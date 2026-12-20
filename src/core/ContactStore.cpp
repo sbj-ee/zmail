@@ -865,6 +865,21 @@ bool ContactStore::hasEmail(const QString &email) const
     return q.exec() && q.next();
 }
 
+QString ContactStore::contactIdForEmail(const QString &email) const
+{
+    const QString addr = email.trimmed().toLower();
+    if (addr.isEmpty()) {
+        return {};
+    }
+    QSqlQuery q(QSqlDatabase::database(m_conn));
+    q.prepare(QStringLiteral("SELECT contact_id FROM contact_emails WHERE email = ? LIMIT 1"));
+    q.addBindValue(addr);
+    if (q.exec() && q.next()) {
+        return q.value(0).toString();
+    }
+    return {};
+}
+
 void ContactStore::setTrusted(const QString &email, bool trusted)
 {
     const QString addr = email.trimmed().toLower();

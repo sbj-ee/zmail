@@ -7,8 +7,15 @@
 #include "SafeHtmlView.h"
 #include "Theme.h"
 #include "core/CalendarInvite.h"
+#include "core/MessageParser.h"
 
+#include <QAbstractTextDocumentLayout>
+#include <QAction>
 #include <QApplication>
+#include <QClipboard>
+#include <QContextMenuEvent>
+#include <QGuiApplication>
+#include <QMenu>
 #include <QEvent>
 #include <QFrame>
 #include <QGridLayout>
@@ -22,7 +29,10 @@
 #include <QSettings>
 #include <QStyle>
 #include <QTextCursor>
+#include <QTextBlock>
 #include <QTextDocument>
+#include <QTextLayout>
+#include <QTextOption>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QWheelEvent>
@@ -381,6 +391,10 @@ void MessageView::renderHeader()
         auto *v = valueLabel(m_header);
         v->setObjectName(obj);
         v->setText(value);
+        if (obj == QLatin1String("headerFrom") || obj == QLatin1String("headerTo") || obj == QLatin1String("headerCc") ||
+            obj == QLatin1String("headerBcc")) {
+            v->installEventFilter(this);
+        }
         m_headerGrid->addWidget(k, row, 0);
         m_headerGrid->addWidget(v, row, 1);
         ++row;
@@ -388,6 +402,7 @@ void MessageView::renderHeader()
     add(tr("From:"), m_msg.from, QStringLiteral("headerFrom"));
     add(tr("To:"), m_msg.to, QStringLiteral("headerTo"));
     add(tr("Cc:"), m_msg.cc, QStringLiteral("headerCc"));
+    add(tr("Bcc:"), m_msg.bcc, QStringLiteral("headerBcc"));
     if (m_msg.date.isValid()) {
         const QDateTime dt = m_msg.date.toLocalTime();
         add(tr("Date:"),
@@ -695,6 +710,7 @@ QTextDocument *MessageView::printableDocument() const
     row(tr("From:"), m_msg.from);
     row(tr("To:"), m_msg.to);
     row(tr("Cc:"), m_msg.cc);
+    row(tr("Bcc:"), m_msg.bcc);
     if (m_msg.date.isValid()) {
         const QDateTime dt = m_msg.date.toLocalTime();
         row(tr("Date:"), QLocale(QLocale::English, QLocale::UnitedStates)
@@ -800,12 +816,172 @@ void MessageView::setDarkMail(bool on)
     render();
 }
 
+
+namespace {
+bool isAddressHeader(const QObject *o)
+{
+    const QString n = o ? o->objectName() : QString();
+    return n == QLatin1String("headerFrom") || n == QLatin1String("headerTo") || n == QLatin1String("headerCc") ||
+           n == QLatin1String("headerBcc");
+}
+
+// Where the text of a selectable QLabel is laid out, in label coordinates:
+// the same document layout QLabel uses (no document margin, word wrap at the
+// contents width, vertically centred by default).
+struct LabelText
+{
+    QTextDocument doc;
+    QPointF origin;
+};
+
+void layoutLabelText(const QLabel *label, LabelText &t)
+{
+    t.doc.setDocumentMargin(0);
+    t.doc.setDefaultFont(label->font());
+    t.doc.setPlainText(label->text());
+    QTextOption opt = t.doc.defaultTextOption();
+    opt.setAlignment(label->alignment());
+    opt.setWrapMode(label->wordWrap() ? QTextOption::WordWrap : QTextOption::ManualWrap);
+    opt.setTextDirection(label->layoutDirection());
+    t.doc.setDefaultTextOption(opt);
+    const QRect cr = label->contentsRect().adjusted(label->margin(), label->margin(), -label->margin(), -label->margin());
+    t.doc.setTextWidth(cr.width());
+    qreal yo = 0;
+    if (label->alignment() & Qt::AlignVCenter) {
+        yo = std::max((cr.height() - t.doc.size().height()) / 2, qreal(0));
+    } else if (label->alignment() & Qt::AlignBottom) {
+        yo = std::max(cr.height() - t.doc.size().height(), qreal(0));
+    }
+    t.origin = QPointF(cr.x(), cr.y() + yo);
+}
+
+// The rectangles one range of the laid-out text covers, one per line.
+QList<QRectF> rangeRects(const QTextDocument &doc, int start, int end)
+{
+    QList<QRectF> rects;
+    for (QTextBlock b = doc.begin(); b.isValid(); b = b.next()) {
+        const QTextLayout *lay = b.layout();
+        const int bs = b.position();
+        const int be = bs + b.length() - 1;
+        const int s = std::max(start, bs);
+        const int e = std::min(end, be);
+        if (s >= e || !lay) {
+            continue;
+        }
+        for (int i = 0; i < lay->lineCount(); ++i) {
+            const QTextLine line = lay->lineAt(i);
+            const int ls = bs + line.textStart();
+            const int le = ls + line.textLength();
+            const int a = std::max(s, ls);
+            const int z = std::min(e, le);
+            if (a >= z) {
+                continue;
+            }
+            const qreal x1 = line.cursorToX(a - bs);
+            const qreal x2 = line.cursorToX(z - bs);
+            const QRectF lr = line.rect();
+            rects.append(QRectF(QPointF(std::min(x1, x2), lr.top()), QPointF(std::max(x1, x2), lr.bottom()))
+                             .translated(lay->position()));
+        }
+    }
+    return rects;
+}
+} // namespace
+
+void MessageView::setContactLookup(std::function<bool(const QString &email)> lookup)
+{
+    m_contactLookup = std::move(lookup);
+}
+
+int MessageView::headerAddressIndexAt(const QLabel *value, const QPoint &pos) const
+{
+    if (!value || value->text().isEmpty()) {
+        return -1;
+    }
+    const QList<zmail::MessageParser::HeaderAddress> people = zmail::MessageParser::parseAddressList(value->text());
+    if (people.isEmpty()) {
+        return -1;
+    }
+    LabelText t;
+    layoutLabelText(value, t);
+    const QPointF p = QPointF(pos) - t.origin;
+    for (int i = 0; i < people.size(); ++i) {
+        for (const QRectF &r : rangeRects(t.doc, people.at(i).start, people.at(i).end)) {
+            if (r.adjusted(-1, 0, 1, 0).contains(p)) {
+                return i;
+            }
+        }
+    }
+    return -1;
+}
+
+QMenu *MessageView::headerAddressMenu(QLabel *value, const QPoint &pos)
+{
+    const int index = headerAddressIndexAt(value, pos);
+    if (index < 0) {
+        return nullptr;
+    }
+    const zmail::MessageParser::HeaderAddress person = zmail::MessageParser::parseAddressList(value->text()).at(index);
+    auto *menu = new QMenu(value);
+    menu->setObjectName(QStringLiteral("headerAddressMenu"));
+    const QString name = person.name;
+    const QString email = person.email;
+    const bool known = m_contactLookup && m_contactLookup(email);
+    QAction *contact = menu->addAction(known ? tr("Edit Contact\u2026") : tr("Add to Contacts\u2026"));
+    contact->setObjectName(known ? QStringLiteral("headerEditContact") : QStringLiteral("headerAddContact"));
+    connect(contact, &QAction::triggered, this, [this, name, email]() { emit headerContactRequested(name, email); });
+    QAction *copyEmail = menu->addAction(tr("Copy Email Address"));
+    copyEmail->setObjectName(QStringLiteral("headerCopyEmail"));
+    connect(copyEmail, &QAction::triggered, menu, [email]() { QGuiApplication::clipboard()->setText(email); });
+    menu->addSeparator();
+    if (value->hasSelectedText()) {
+        QAction *copy = menu->addAction(tr("Copy"));
+        copy->setObjectName(QStringLiteral("headerCopySelection"));
+        connect(copy, &QAction::triggered, value, [value]() {
+            QGuiApplication::clipboard()->setText(value->selectedText());
+        });
+    }
+    QAction *all = menu->addAction(tr("Select All"));
+    all->setObjectName(QStringLiteral("headerSelectAll"));
+    connect(all, &QAction::triggered, value, [value]() { value->setSelection(0, int(value->text().size())); });
+    return menu;
+}
+
 bool MessageView::eventFilter(QObject *obj, QEvent *ev)
 {
     if (obj == m_body) {
         if (ev->type() == QEvent::Resize && !m_empty && !m_rendering && std::abs(bodyWidth() - m_renderedWidth) > 4) {
             m_relayout->start();
         }
+    } else if (isAddressHeader(obj) && ev->type() == QEvent::ContextMenu) {
+        auto *label = qobject_cast<QLabel *>(obj);
+        auto *ce = static_cast<QContextMenuEvent *>(ev);
+        QPoint pos = ce->pos();
+        if (ce->reason() == QContextMenuEvent::Keyboard) {
+            // The menu key: the person whose text is selected, else the only one.
+            const auto people = zmail::MessageParser::parseAddressList(label->text());
+            if (label->hasSelectedText()) {
+                pos = QPoint(-1, -1);
+                LabelText t;
+                layoutLabelText(label, t);
+                const QList<QRectF> rects = rangeRects(t.doc, label->selectionStart(), label->selectionStart() + 1);
+                if (!rects.isEmpty()) {
+                    pos = (rects.first().center() + t.origin).toPoint();
+                }
+            } else if (people.size() == 1) {
+                LabelText t;
+                layoutLabelText(label, t);
+                const QList<QRectF> rects = rangeRects(t.doc, people.first().start, people.first().end);
+                pos = rects.isEmpty() ? QPoint(-1, -1) : (rects.first().center() + t.origin).toPoint();
+            }
+        }
+        if (QMenu *menu = headerAddressMenu(label, pos)) {
+            menu->setAttribute(Qt::WA_DeleteOnClose);
+            menu->popup(ce->globalPos());
+            ce->accept();
+            return true;
+        }
+        return false; // not on a person: QLabel's own menu (Copy, Select All)
     } else if (obj == m_body->viewport()) {
         if (ev->type() == QEvent::Wheel) {
             auto *we = static_cast<QWheelEvent *>(ev);

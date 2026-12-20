@@ -48,6 +48,7 @@ zmail_add_test(tst_imapfolders) # Gmail (app password): nested folders, drag-and
 zmail_add_test(tst_imapspam) # Gmail (app password): Spam always listed, Junk / Not Junk
 zmail_add_test(tst_emptyjunk) # Empty Junk: Spam to Trash in batches, count, throttle, Stop (IMAP + Gmail API + window)
 zmail_add_test(tst_contacts)
+zmail_add_test(tst_headercontacts) # right-click a person in the message header: add / edit contact
 zmail_add_test(tst_send)
 zmail_add_test(tst_viewer)
 zmail_add_test(tst_idle)

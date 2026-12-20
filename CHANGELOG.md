@@ -9,6 +9,18 @@ published by `.github/workflows/release.yml` and signed with minisign (see
 status paragraph and on the
 [GitHub Releases](https://github.com/sbj-ee/zmail/releases) page.
 
+## 1.5.0 - 2026-12-20
+
+- Message header: right-click one person in **From**, **To**, **Cc** or
+  **Bcc** to add them to Contacts or edit their contact. The menu is about
+  the person under the pointer, not the whole line: a quoted display name
+  with a comma in it ("Doe, Jane") stays one person. **Add to Contacts…**
+  opens the New Contact dialog with that person's name (outer quotes
+  removed) and address filled in; when the address is already in Contacts
+  (letter case ignored), **Edit Contact…** opens that contact instead, so no
+  duplicate is made. **Copy Email Address** copies just that person's
+  address. A right-click that isn't on a person keeps the usual menu.
+
 ## 1.4.1 - 2026-12-19
 
 - Compose: contact suggestions in **To**, **Cc** and **Bcc** now appear for the

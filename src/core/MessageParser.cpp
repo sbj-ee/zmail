@@ -9,6 +9,8 @@
 #include <QStringDecoder>
 #include <QTextDocumentFragment>
 
+#include <algorithm>
+
 namespace zmail::MessageParser {
 
 namespace {
@@ -152,6 +154,193 @@ Body bodyFromFull(const QJsonObject &msg)
     b.listUnsubscribePost = header(headers, QStringLiteral("List-Unsubscribe-Post")).simplified();
     b.authResults = Auth::topmostHeader(headers);
     return b;
+}
+
+namespace {
+
+struct Piece
+{
+    int start = 0;
+    int end = 0;
+};
+
+QString unquoteName(QString name)
+{
+    name = name.trimmed();
+    if (name.size() >= 2 && name.startsWith(QLatin1Char('"')) && name.endsWith(QLatin1Char('"'))) {
+        name = name.mid(1, name.size() - 2);
+    } else if (name.startsWith(QLatin1Char('"'))) {
+        name = name.mid(1); // an unbalanced quote, as a broken header may have
+    }
+    QString out;
+    for (int i = 0; i < name.size(); ++i) {
+        if (name.at(i) == QLatin1Char('\\') && i + 1 < name.size()) {
+            out += name.at(++i);
+        } else if (name.at(i) != QLatin1Char('"')) {
+            out += name.at(i);
+        }
+    }
+    return out.trimmed();
+}
+
+// Removes RFC 5322 comments, keeping quoted text as it is.
+QString stripComments(const QString &s)
+{
+    QString out;
+    bool quoted = false;
+    int depth = 0;
+    for (int i = 0; i < s.size(); ++i) {
+        const QChar c = s.at(i);
+        if (c == QLatin1Char('\\') && (quoted || depth > 0) && i + 1 < s.size()) {
+            if (depth == 0) {
+                out += c;
+                out += s.at(i + 1);
+            }
+            ++i;
+            continue;
+        }
+        if (depth > 0) {
+            if (c == QLatin1Char('(')) {
+                ++depth;
+            } else if (c == QLatin1Char(')')) {
+                --depth;
+            }
+            continue;
+        }
+        if (c == QLatin1Char('"')) {
+            quoted = !quoted;
+        } else if (!quoted && c == QLatin1Char('(')) {
+            depth = 1;
+            out += QLatin1Char(' ');
+            continue;
+        }
+        out += c;
+    }
+    return out;
+}
+
+// Index of the ':' that starts a group ("Friends: ..."), or -1.
+int groupColon(const QString &s)
+{
+    bool quoted = false;
+    for (int i = 0; i < s.size(); ++i) {
+        const QChar c = s.at(i);
+        if (c == QLatin1Char('\\') && quoted) {
+            ++i;
+        } else if (c == QLatin1Char('"')) {
+            quoted = !quoted;
+        } else if (!quoted && (c == QLatin1Char('<') || c == QLatin1Char('@'))) {
+            return -1;
+        } else if (!quoted && c == QLatin1Char(':')) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+bool hasAddress(const QString &s)
+{
+    return s.contains(QLatin1Char('@'));
+}
+
+} // namespace
+
+QList<HeaderAddress> parseAddressList(const QString &header)
+{
+    // 1. Cut at commas and semicolons outside quotes and angle brackets.
+    QList<Piece> pieces;
+    bool quoted = false;
+    int angle = 0;
+    int start = 0;
+    const auto cut = [&](int at) {
+        int a = start;
+        int b = at;
+        while (a < b && header.at(a).isSpace()) {
+            ++a;
+        }
+        while (b > a && (header.at(b - 1).isSpace() || header.at(b - 1) == QLatin1Char(';'))) {
+            --b;
+        }
+        if (b > a) {
+            pieces.append({a, b});
+        }
+    };
+    for (int i = 0; i < header.size(); ++i) {
+        const QChar c = header.at(i);
+        if (c == QLatin1Char('\\') && quoted && i + 1 < header.size()) {
+            ++i;
+            continue;
+        }
+        if (c == QLatin1Char('"')) {
+            quoted = !quoted;
+        } else if (!quoted && c == QLatin1Char('<')) {
+            ++angle;
+        } else if (!quoted && c == QLatin1Char('>')) {
+            angle = std::max(0, angle - 1);
+        } else if (!quoted && angle == 0 && (c == QLatin1Char(',') || c == QLatin1Char(';'))) {
+            cut(i);
+            start = i + 1;
+        }
+    }
+    cut(header.size());
+
+    // 2. Join a name split at an unquoted comma: a piece without an address
+    //    followed by one that has its address in angle brackets.
+    QList<Piece> joined;
+    for (int i = 0; i < pieces.size(); ++i) {
+        Piece p = pieces.at(i);
+        while (!hasAddress(header.mid(p.start, p.end - p.start)) && i + 1 < pieces.size() &&
+               header.mid(pieces.at(i + 1).start, pieces.at(i + 1).end - pieces.at(i + 1).start).contains(QLatin1Char('<'))) {
+            p.end = pieces.at(++i).end;
+        }
+        joined.append(p);
+    }
+
+    // 3. Read each person's name and address.
+    QList<HeaderAddress> out;
+    for (const Piece &p : joined) {
+        QString text = stripComments(header.mid(p.start, p.end - p.start)).trimmed();
+        if (const int colon = groupColon(text); colon >= 0) {
+            text = text.mid(colon + 1).trimmed(); // drop the group's name
+        }
+        while (text.endsWith(QLatin1Char(';'))) {
+            text.chop(1);
+            text = text.trimmed();
+        }
+        if (!hasAddress(text)) {
+            continue;
+        }
+        HeaderAddress a;
+        a.start = p.start;
+        a.end = p.end;
+        const int lt = text.indexOf(QLatin1Char('<'));
+        const int gt = lt >= 0 ? text.indexOf(QLatin1Char('>'), lt + 1) : -1;
+        if (lt >= 0 && gt > lt) {
+            a.email = text.mid(lt + 1, gt - lt - 1).trimmed();
+            a.name = unquoteName(text.left(lt));
+            if (a.name == a.email) {
+                a.name.clear();
+            }
+        } else {
+            a.email = text;
+            a.email.remove(QLatin1Char('<'));
+            a.email.remove(QLatin1Char('>'));
+            a.email = a.email.trimmed();
+        }
+        if (!hasAddress(a.email) || a.email.contains(QLatin1Char(' '))) {
+            // "Jane Doe jane@example.com" isn't a shape we can split; keep the
+            // address only if it is the last word.
+            const QString last = a.email.section(QLatin1Char(' '), -1);
+            if (lt < 0 && hasAddress(last)) {
+                a.name = unquoteName(a.email.left(a.email.size() - last.size()));
+                a.email = last;
+            } else if (!hasAddress(a.email)) {
+                continue;
+            }
+        }
+        out.append(a);
+    }
+    return out;
 }
 
 } // namespace zmail::MessageParser

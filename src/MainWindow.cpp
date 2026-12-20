@@ -20,6 +20,7 @@
 #include "ui/ComposeWindow.h"
 #include "ui/ConnectDialog.h"
 #include "ui/ContactsWindow.h"
+#include "ui/ContactEditDialog.h"
 #include "ui/Flags.h"
 #include "core/ContactStore.h"
 #include "core/Sender.h"
@@ -975,6 +976,7 @@ void MainWindow::buildPanes()
     m_view->body()->setAccessibleName(tr("Message body"));
     m_view->body()->setAccessibleDescription(tr("The selected message, read-only."));
     connect(m_view, &MessageView::mailtoRequested, this, [this](const QUrl &u) { composeMailto(u); });
+    wireHeaderContacts(m_view);
     connect(m_view, &MessageView::unsubscribeRequested, this, [this](const QString &id) { unsubscribe(id); });
     connect(m_list, &QTreeView::doubleClicked, this, [this](const QModelIndex &i) { openMessageWindow(i); });
     // A click in the flag column flags the message (in the colour used last)
@@ -1616,6 +1618,7 @@ MessageWindow *MainWindow::openMessageWindow(const QModelIndex &proxyIndex, int 
     connect(w, &MessageWindow::composeRequested, this,
             [this](const QString &id, int kind) { composeReply(kind, id); });
     connect(w, &MessageWindow::mailtoRequested, this, [this](const QUrl &u) { composeMailto(u); });
+    wireHeaderContacts(w->view());
     connect(w->view(), &MessageView::unsubscribeRequested, this, [this](const QString &id) { unsubscribe(id); });
     connect(w, &MessageWindow::deleteRequested, this, [this, w](const QString &id) {
         trashMessage(id);
@@ -1687,6 +1690,69 @@ void MainWindow::addToContacts(const QString &name, const QString &address)
     }
     store->addLocalContact(name, address);
     statusBar()->showMessage(tr("Added %1 to Contacts (kept on this computer, not uploaded to Google).").arg(address), 5000);
+}
+
+void MainWindow::wireHeaderContacts(zmail::ui::MessageView *view)
+{
+    view->setContactLookup([this](const QString &email) {
+        zmail::ContactStore *store = m_live && m_session ? m_session->contacts() : nullptr;
+        return store && store->isOpen() && store->hasEmail(email);
+    });
+    connect(view, &MessageView::headerContactRequested, this, &MainWindow::editHeaderContact);
+}
+
+// Add to Contacts… / Edit Contact… from a message header: zmail's own contact
+// dialog, filled in with that person (a new contact) or showing the contact
+// that already has the address. Nothing is saved unless OK is pressed.
+void MainWindow::editHeaderContact(const QString &name, const QString &email)
+{
+    zmail::ContactStore *store = m_live && m_session ? m_session->contacts() : nullptr;
+    if (!store || !store->isOpen()) {
+        statusBar()->showMessage(tr("Sign in to Gmail to save contacts."), 5000);
+        return;
+    }
+    const QString address = email.trimmed();
+    if (address.isEmpty()) {
+        return;
+    }
+    const QString id = store->contactIdForEmail(address);
+    zmail::Contact c;
+    if (id.isEmpty()) {
+        c.source = QStringLiteral("local");
+        c.displayName = name.trimmed();
+        c.emails.append({address, true});
+    } else {
+        c = store->contact(id);
+    }
+    QStringList categories;
+    for (const zmail::CategoryCount &cat : store->categories()) {
+        categories << cat.name;
+    }
+    zmail::ui::ContactEditDialog dialog(c, categories, this);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+    zmail::Contact edited = dialog.contact();
+    if (edited.id.isEmpty()) {
+        // Looked up again: the address may have been added while the dialog was open.
+        edited.id = store->contactIdForEmail(address);
+        if (edited.id.isEmpty()) {
+            edited.id = store->createContact(edited.displayName, edited.emails);
+        }
+        if (edited.id.isEmpty()) {
+            return;
+        }
+    }
+    if (dialog.revertRequested()) {
+        store->revertToSource(edited.id);
+        const zmail::Contact source = store->contact(edited.id);
+        edited.displayName = source.displayName;
+        edited.emails = source.emails;
+    }
+    store->updateContact(edited);
+    statusBar()->showMessage(id.isEmpty() ? tr("Added %1 to Contacts (kept on this computer, not uploaded to Google).").arg(address)
+                                          : tr("Saved the contact for %1.").arg(address),
+                             5000);
 }
 
 void MainWindow::runFullTextSearch(const QString &text)
@@ -2350,6 +2416,7 @@ MailboxWindow *MainWindow::openMailboxWindow(const QString &keyIn)
         menu->popup(at);
     });
     connect(w->preview(), &MessageView::mailtoRequested, this, [this](const QUrl &u) { composeMailto(u); });
+    wireHeaderContacts(w->preview());
     connect(w->preview(), &MessageView::unsubscribeRequested, this, [this](const QString &id) { unsubscribe(id); });
     const QString label = labelForMailbox(key);
     if (m_live && m_session && m_session->sync() && !label.isEmpty()) {

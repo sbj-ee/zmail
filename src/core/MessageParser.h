@@ -44,6 +44,22 @@ Body bodyFromFull(const QJsonObject &msg);
 
 // "Ada Lovelace <ada@example.org>" -> {"Ada Lovelace", "ada@example.org"}
 QPair<QString, QString> splitAddress(const QString &header);
+
+// One person in an address header (From, To, Cc, Bcc), with where they are
+// written in the header text, so a click on the shown header can find them.
+struct HeaderAddress
+{
+    QString name;  // display name, outer quotes stripped and quoted-pairs unescaped; "" if none
+    QString email; // the address, as written
+    int start = 0; // first character of this person in the header text
+    int end = 0;   // one past the last character (the separating comma isn't included)
+};
+// Splits an address list into its people. Commas and semicolons inside
+// quoted names or <angle brackets> don't separate; a quoted display name
+// whose comma was written without quotes (From is shown as `Last, First
+// <a@example.com>`) is joined back together; group names ("Friends:") and
+// entries without an address are left out.
+QList<HeaderAddress> parseAddressList(const QString &header);
 QByteArray decodeBase64Url(const QString &data);
 
 } // namespace MessageParser

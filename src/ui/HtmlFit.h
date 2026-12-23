@@ -22,6 +22,7 @@ struct Options
 //    real one-row table, so side-by-side columns stay side by side,
 //  - other <div>s with a background colour become a 100 %-wide one-cell
 //    table carrying that colour, so the card/band shows behind its content.
+//  - tables placed straight inside a table get a cell (cellStrayTables).
 //  - tables nested deeper than kMaxTableDepth are thinned (limitTableDepth).
 // With a layout budget (in layoutCost units), tables are thinned further,
 // a level at a time down to none, until the estimated cost fits; depthUsed
@@ -43,6 +44,13 @@ inline constexpr double kLayoutBudget = 30000;
 // 0.8 s at 10 and 0.3 s at 8, where one mail in thirteen changed, by a
 // wrapper's padding.
 inline constexpr int kMaxTableDepth = 8;
+
+// Put a table that sits straight inside another one, outside any <td>, in a
+// cell of its own. It is invalid HTML that browsers forgive, but QTextDocument
+// nests each such sibling inside the one before: 23 in a row in a real mail
+// became 27 levels, unseen by limitTableDepth and layoutCost, and the window
+// hung for good.
+QString cellStrayTables(const QString &html);
 
 // Keep at most maxDepth levels of table nesting on any path, by turning
 // tables into plain blocks (<div>s: cells stack). Only paths that are too

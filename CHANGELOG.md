@@ -9,6 +9,16 @@ published by `.github/workflows/release.yml` and signed with minisign (see
 status paragraph and on the
 [GitHub Releases](https://github.com/sbj-ee/zmail/releases) page.
 
+## 1.5.1 - 2026-12-23
+
+- Viewer: fixed a permanent freeze on opening some HTML mail. When a message
+  put tables straight inside another table, outside any cell (invalid, but
+  browsers forgive it), Qt nested each one inside the one before: 23 in a row
+  became 27 levels, and layout time doubles with every level. The nesting
+  limit and the layout estimate counted only 8. Such tables now get a cell of
+  their own before anything is counted, and that message lays out in about
+  0.2 seconds.
+
 ## 1.5.0 - 2026-12-20
 
 - Message header: right-click one person in **From**, **To**, **Cc** or

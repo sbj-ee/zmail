@@ -38,6 +38,8 @@
 #include <QTreeView>
 #include <QtTest>
 
+#include <functional>
+
 using namespace zmail::ui;
 
 namespace {
@@ -922,6 +924,35 @@ private slots:
         }
         QCOMPARE(tableDepth(HtmlFit::prepare(divs)), HtmlFit::kMaxTableDepth);
         QCOMPARE(tableDepth(HtmlFit::prepare(wrap(20, plain, grid))), HtmlFit::kMaxTableDepth);
+    }
+
+    // Tables straight inside a table, outside any cell: QTextDocument nests
+    // each one inside the one before, so 23 siblings in an airline's mail hung
+    // the window for good. Counts the levels Qt builds, without laying out.
+    void tablesOutsideCellsDoNotNest()
+    {
+        const auto levels = [](const QString &html) {
+            QTextDocument doc;
+            doc.setHtml(html);
+            const std::function<int(QTextFrame *)> depth = [&depth](QTextFrame *f) {
+                int deepest = 0;
+                for (QTextFrame *c : f->childFrames()) {
+                    deepest = std::max(deepest, 1 + depth(c));
+                }
+                return deepest;
+            };
+            return depth(doc.rootFrame());
+        };
+        const QString inner = QStringLiteral("<table width=\"650\"><tr><td>a</td></tr></table>");
+        QCOMPARE(levels(HtmlFit::prepare(QStringLiteral("<table>") + inner.repeated(23) + QStringLiteral("</table>"))), 2);
+        // Between rows, inside a row, and after a cell was closed.
+        QCOMPARE(levels(HtmlFit::prepare(QStringLiteral("<table><tr><td>x</td></tr>") + inner.repeated(5) +
+                                         QStringLiteral("<tr>") + inner.repeated(5) + QStringLiteral("<td>y</td>") +
+                                         inner.repeated(5) + QStringLiteral("</tr></table>"))), 2);
+        // Tables that are in cells are left exactly as they were, </td> or not.
+        const QString good = QStringLiteral("<table><tr><td>") + inner + inner + QStringLiteral("<td>") + inner +
+                             QStringLiteral("</table>");
+        QCOMPARE(HtmlFit::cellStrayTables(good), good);
     }
 
     // Nesting is not the only way to stall the window: a wide grid is slow

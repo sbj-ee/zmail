@@ -492,6 +492,7 @@ QString prepare(const QString &input, double layoutBudget, int *depthUsed)
         pos = m.capturedEnd();
     }
     linked += QStringView(out).mid(pos);
+    linked = cellStrayTables(linked); // before anything counts levels
     int depth = kMaxTableDepth;
     QString limited = limitTableDepth(linked, depth);
     // Nesting is not the only way to be slow: a wide grid costs its cells
@@ -562,6 +563,55 @@ double layoutCost(const QString &html)
     }
     cost += double(html.size() - last) / 256.0;
     return cost;
+}
+
+QString cellStrayTables(const QString &html)
+{
+    static const QRegularExpression tag(QStringLiteral("<(/?)(table|tbody|thead|tfoot|tr|td|th|caption)\\b[^>]*>"),
+                                        QRegularExpression::CaseInsensitiveOption);
+    struct Open { bool row = false; bool cell = false; QString after; };
+    QList<Open> open;
+    QString out;
+    qsizetype last = 0;
+    auto it = tag.globalMatch(html);
+    while (it.hasNext()) {
+        const auto m = it.next();
+        const bool closing = m.capturedLength(1) > 0;
+        const QString name = m.captured(2).toLower();
+        if (name == QLatin1String("table")) {
+            if (!closing) {
+                Open t;
+                if (!open.isEmpty() && !open.last().cell) {
+                    const bool row = open.last().row;
+                    out += QStringView(html).mid(last, m.capturedStart() - last);
+                    out += row ? QStringLiteral("<td>") : QStringLiteral("<tr><td>");
+                    last = m.capturedStart();
+                    t.after = row ? QStringLiteral("</td>") : QStringLiteral("</td></tr>");
+                }
+                open.append(t);
+            } else if (!open.isEmpty()) {
+                const QString after = open.takeLast().after;
+                if (!after.isEmpty()) {
+                    out += QStringView(html).mid(last, m.capturedEnd() - last);
+                    out += after;
+                    last = m.capturedEnd();
+                }
+            }
+        } else if (!open.isEmpty()) {
+            Open &t = open.last();
+            if (name == QLatin1String("td") || name == QLatin1String("th") || name == QLatin1String("caption")) {
+                t.cell = !closing;
+            } else { // a row or a section starts or ends: so does any cell left open
+                t.cell = false;
+                t.row = name == QLatin1String("tr") && !closing;
+            }
+        }
+    }
+    if (last == 0) {
+        return html;
+    }
+    out += QStringView(html).mid(last);
+    return out;
 }
 
 QString limitTableDepth(const QString &html, int maxDepth)

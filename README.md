@@ -16,7 +16,7 @@ new mail, per sender or per rule, the way Eudora did.
   only in the OS keyring (Secret Service / libsecret), never in a file.
 - **Eudora-style mail:** In, Queue, Sent, Snoozed, Junk / Suspicious, Archive,
   All Mail and Trash, nested folders (Gmail labels) with live unread / total
-  counts, Filters, coloured flags, nicknames, stationery, Send Later and Undo
+  counts, Filters, colored flags, nicknames, stationery, Send Later and Undo
   Send, and a custom new-mail sound per sender or rule.
 - **Composing:** HTML, plain text or Markdown, attachments (25 MB check,
   optional zip), drafts, styled signatures and spell check.
@@ -160,7 +160,7 @@ flags/stars, read/unread, bulk actions, Gmail search syntax (`from:`,
 - **No vacation responder.** Gmail's auto-reply is only reachable through the
   Gmail API. Set it in Gmail on the web (Settings → General → Vacation
   responder). **Settings → Vacation Responder** in zmail says so.
-- **No folder colours.** IMAP folders have none. Colours set in Gmail on the
+- **No folder colors.** IMAP folders have none. Colors set in Gmail on the
   web aren't shown.
 - **Snooze is local to zmail**, as it is with OAuth: the message leaves the
   Inbox and comes back at the chosen time *while zmail is running*. The
@@ -207,7 +207,7 @@ OAuth and Gmail endpoints (`tests/mock/MockGoogle`).
 - HTML mail is shown on a white page, laid out to the width of the pane.
   **View → Dark Background for Messages** gives a dark version. Content the
   sender hid (preheaders, dark-mode duplicates) stays hidden, and 600 px
-  newsletter cards are centred as in Gmail.
+  newsletter cards are centered as in Gmail.
 - Remote images: **Settings → Privacy → Remote images** is *Ask* (default:
   a **Load images** bar per message, with **Always for this sender**; the
   allow list is edited or cleared on the same page), *Always load* or
@@ -236,9 +236,9 @@ OAuth and Gmail endpoints (`tests/mock/MockGoogle`).
 - **Filters** (Settings → Filters), as in Eudora: an ordered list of rules,
   and the first one that matches a message applies. A rule matches on From,
   To, Subject or **Label** (contains, is, starts or ends with, a regular
-  expression; all or any of its conditions) and can colour the message's row, flag it,
+  expression; all or any of its conditions) and can color the message's row, flag it,
   move it to a folder, mark it read, and play its own sound or none when it
-  arrives. Colours show on every matching message; the rest happens when
+  arrives. Colors show on every matching message; the rest happens when
   mail arrives, or on **Message → Filter Messages** (Ctrl+Alt+J) for the
   selection. Right-click a message → **Make Filter** starts one from its
   sender. Rules are kept in `rules.json` in zmail's config folder.
@@ -278,8 +278,8 @@ OAuth and Gmail endpoints (`tests/mock/MockGoogle`).
   and Spam, whether or not it is in the Inbox or a folder, so mail that is
   in neither can still be found. It loads as you scroll (or with Load All
   Messages). Its count is every message in the account outside Trash and Spam.
-- Every folder in the sidebar is a folder icon in its own colour: the
-  label's Gmail colour if it has one, otherwise one picked from its name.
+- Every folder in the sidebar is a folder icon in its own color: the
+  label's Gmail color if it has one, otherwise one picked from its name.
 - Moving a message into a folder also takes it out of Gmail's **Important**
   (which Gmail assigns by itself); Undo puts it back. **Mailbox → Clear
   Important from Filed Mail** does the same, once, for everything already
@@ -318,10 +318,10 @@ OAuth and Gmail endpoints (`tests/mock/MockGoogle`).
   everything waiting, timed or not, oldest first; one that Gmail refuses stays queued with the reason. Delete
   takes a queued message out of the queue. The queue is kept on this
   computer until it is sent.
-- **Flags** come in seven colours. Click a message's flag column to flag it
-  (in the colour used last) or clear it; right-click, or **Message → Flag**,
-  to pick a colour, for one message or several. Any flag also stars the
-  message in Gmail; the colour is zmail's own. Mail starred elsewhere shows
+- **Flags** come in seven colors. Click a message's flag column to flag it
+  (in the color used last) or clear it; right-click, or **Message → Flag**,
+  to pick a color, for one message or several. Any flag also stars the
+  message in Gmail; the color is zmail's own. Mail starred elsewhere shows
   a yellow flag.
 - Dragging a message over the sidebar lights the folder it would go to.
 - Right-click a message to add its sender to Contacts (offered when that
@@ -377,8 +377,8 @@ OAuth and Gmail endpoints (`tests/mock/MockGoogle`).
   leaving the one you are in; with no mouse attached, Ctrl+click opens the
   same menu. Empty mailboxes and an empty preview say so.
 - Dialogs (Contacts, Settings, message boxes) are tinted with the theme's
-  selection colour, lists and fields included, and have a frame in that
-  colour, so one lying over the main window stands out from it.
+  selection color, lists and fields included, and have a frame in that
+  color, so one lying over the main window stands out from it.
 - An unread message is marked read once it has been on show for 10
   seconds, in the preview or in a window of its own, so arrowing past new
   mail, or a glance at it, leaves it unread. **View → Mark Messages as
@@ -393,7 +393,7 @@ OAuth and Gmail endpoints (`tests/mock/MockGoogle`).
   and never for mail in Spam. The bar then says when you unsubscribed.
 - A calendar invitation (a `text/calendar` part or an `.ics` file) shows as
   a card above the message: what it is (invitation, cancellation, someone's
-  reply), when in your own time zone, where, who organised it and who is
+  reply), when in your own time zone, where, who organized it and who is
   invited. zmail only displays it; it does not answer invitations.
 - **Settings → Vacation Responder** turns Gmail's automatic reply on or
   off: subject, message, optional first and last day, and whether only
@@ -402,7 +402,7 @@ OAuth and Gmail endpoints (`tests/mock/MockGoogle`).
   time you save, Google asks in your browser to let zmail change Gmail
   settings.
 - **Help → Keyboard Shortcuts** (Ctrl+/) lists every key.
-- Search understands `is:flagged` and `flag:red` (or any flag colour).
+- Search understands `is:flagged` and `flag:red` (or any flag color).
 - Dates in the message list read `01/01/2026  9:05 AM`.
 - **File → Save Attachments** saves the open message's attachments into a
   folder you choose (safe file names, never over an existing file), and
@@ -438,7 +438,7 @@ page in every theme. The brand palette is shared with
 contrast ratio.
 
 **View → Theme → Theme Editor…** makes custom themes: duplicate any theme
-(the brand ones too), pick a colour for each palette role, optionally a UI font
+(the brand ones too), pick a color for each palette role, optionally a UI font
 and size and the list's row stripes, with a live preview; then save, rename,
 delete, apply, import or export. Custom themes appear in View → Theme and are
 `*.ztheme.json` files in `~/.config/zmail/themes/`, a format shared with
@@ -460,8 +460,8 @@ files: **Export…** in one app's Theme Editor writes `<name>.ztheme.json`, and
 **Import…** in the other app's editor copies it into that app's themes folder.
 If both apps run under the same user, each one also lists the other's custom
 themes read-only without importing. zmail keeps but ignores a theme's terminal
-colours; zterminal derives terminal colours for a theme made in zmail. The
-format, the file locations and how missing colours are filled in are in
+colors; zterminal derives terminal colors for a theme made in zmail. The
+format, the file locations and how missing colors are filled in are in
 [docs/THEMES.md](docs/THEMES.md).
 
 ![The Boilermakers, Badgers and Packers themes in zmail (top) and zterminal (bottom)](docs/screenshots/brand-themes.png)

@@ -162,6 +162,46 @@ private slots:
         QCOMPARE(SmtpSender::envelopeRecipients("To: " + MimeBuilder::encodeAddressList(reply.to) + "\r\n\r\n"), QStringList{real});
     }
 
+    // An encoded-word that is the mailbox itself, not a display name, keeps
+    // its address; a From header with several mailboxes shows the first.
+    void encodedMailboxAndMultipleFrom_data()
+    {
+        QTest::addColumn<QByteArray>("from");
+        QTest::addColumn<QString>("addr");
+        QTest::newRow("encoded addr-spec") << QByteArray("=?utf-8?q?jane=40example.com?=") << QStringLiteral("jane@example.com");
+        QTest::newRow("encoded addr-spec in two words")
+            << QByteArray("=?utf-8?b?amFuZQ==?= =?utf-8?q?=40example.com?=") << QStringLiteral("jane@example.com");
+        QTest::newRow("encoded name-addr")
+            << QByteArray("=?utf-8?B?" + QByteArray("Jane Doe <jane@example.com>").toBase64() + "?=") << QStringLiteral("jane@example.com");
+        QTest::newRow("encoded name-addr, comment after")
+            << QByteArray("=?utf-8?B?" + QByteArray("Jane Doe <jane@example.com>").toBase64() + "?= (work)")
+            << QStringLiteral("jane@example.com");
+        QTest::newRow("encoded angle-addr after name")
+            << QByteArray("Bob =?utf-8?q?=3Cbob=40example.com=3E?=") << QStringLiteral("bob@example.com");
+        QTest::newRow("encoded name, bare address")
+            << QByteArray("=?utf-8?q?PayPal_=3Cservice=40paypal.example=3E?= mallory@evil.example")
+            << QStringLiteral("mallory@evil.example");
+        QTest::newRow("two mailboxes")
+            << QByteArray("Mallory <mallory@evil.example>, PayPal <service@paypal.example>")
+            << QStringLiteral("mallory@evil.example");
+        QTest::newRow("two mailboxes, comma in quoted name")
+            << QByteArray("\"Doe, Jane\" <jane@example.com>, bob@example.com") << QStringLiteral("jane@example.com");
+        QTest::newRow("two mailboxes, comma in comment")
+            << QByteArray("Jane (work, home) <jane@example.com>, bob@example.com") << QStringLiteral("jane@example.com");
+    }
+    void encodedMailboxAndMultipleFrom()
+    {
+        QFETCH(QByteArray, from);
+        QFETCH(QString, addr);
+        QJsonObject json;
+        json.insert(QStringLiteral("id"), QStringLiteral("m1"));
+        json.insert(QStringLiteral("payload"), RawMime::toGmailPayload("From: " + from + "\r\nTo: me@example.org\r\n\r\nHi\r\n"));
+        const CachedMessage c = MessageParser::fromMetadata(json);
+        QCOMPARE(c.fromAddr, addr);
+        const ui::ViewMessage v = ui::detail::liveViewMessage(c, false, {});
+        QCOMPARE(ui::RemoteImages::senderAddress(v.from), addr);
+    }
+
     void bannerEscapesName()
     {
         const QString html = Auth::warningHtml({}, QStringLiteral("<b>x@example.com</b>"), QStringLiteral("y@example.net"));

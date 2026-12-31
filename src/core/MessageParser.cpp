@@ -199,9 +199,40 @@ QPair<int, int> angleAddress(const QString &s)
 
 } // namespace
 
+// A From header may list several mailboxes. Only the first one is read
+// here, so a later "..., PayPal <service@paypal.com>" can't become the
+// sender. Commas inside quotes, comments and angle brackets don't count.
+static QString firstMailbox(const QString &s)
+{
+    bool quoted = false;
+    int comment = 0;
+    int angle = 0;
+    for (int i = 0; i < s.size(); ++i) {
+        const QChar c = s.at(i);
+        if (c == QLatin1Char('\\') && (quoted || comment > 0)) {
+            ++i;
+        } else if (comment > 0) {
+            comment += c == QLatin1Char('(') ? 1 : c == QLatin1Char(')') ? -1 : 0;
+        } else if (c == QLatin1Char('"')) {
+            quoted = !quoted;
+        } else if (!quoted && c == QLatin1Char('(')) {
+            comment = 1;
+        } else if (!quoted && c == QLatin1Char('<')) {
+            ++angle;
+        } else if (!quoted && c == QLatin1Char('>')) {
+            angle = std::max(0, angle - 1);
+        } else if (!quoted && angle == 0 && c == QLatin1Char(',') &&
+                   (QStringView(s).left(i).contains(QLatin1Char('@')) || QStringView(s).left(i).contains(QLatin1Char('>')))) {
+            // A comma before any address is part of the name ("Doe, Jane <jane@example.com>").
+            return s.left(i);
+        }
+    }
+    return s;
+}
+
 QPair<QString, QString> splitAddress(const QString &h)
 {
-    QString text = h.trimmed();
+    QString text = firstMailbox(h).trimmed();
     auto [lt, gt] = angleAddress(text);
     if (lt < 0 || gt != text.size() - 1) {
         // A comment after the address may hold a decoy too.
@@ -214,6 +245,16 @@ QPair<QString, QString> splitAddress(const QString &h)
         const QString addr = text.mid(lt + 1, gt - lt - 1).trimmed();
         const QString name = unquoteName(text.left(lt));
         return {name.isEmpty() ? addr : name, addr};
+    }
+    // No <address>: a bare address after a quoted name
+    // ("PayPal <service@paypal.com>" mallory@example.com) is the address.
+    const int sp = int(text.lastIndexOf(QLatin1Char(' ')));
+    if (sp > 0 && text.startsWith(QLatin1Char('"'))) {
+        const QString last = text.mid(sp + 1);
+        if (last.contains(QLatin1Char('@')) && !last.contains(QLatin1Char('"'))) {
+            const QString name = unquoteName(text.left(sp));
+            return {name.isEmpty() ? last : name, last};
+        }
     }
     return {text, text};
 }

@@ -188,8 +188,29 @@ QString decodeWords(const QByteArray &value, bool addressHeader)
     QString out;
     QString run; // adjacent encoded-words, which make one text
     bool inQuotes = false;
+    // The text after the run, comments left out: nothing there means the run
+    // is the mailbox itself (an encoded addr-spec or name-addr), not a name.
+    const auto nothingAfter = [](QStringView rest) {
+        int depth = 0;
+        for (QChar c : rest) {
+            if (depth > 0) {
+                depth += c == QLatin1Char('(') ? 1 : c == QLatin1Char(')') ? -1 : 0;
+            } else if (c == QLatin1Char('(')) {
+                depth = 1;
+            } else if (!c.isSpace()) {
+                return false;
+            }
+        }
+        return true;
+    };
+    // Where the run ends in `v`; set before each flush.
+    qsizetype runEnd = 0;
     const auto flushRun = [&] {
-        out += addressHeader ? quotedName(run, inQuotes) : run;
+        if (addressHeader && !inQuotes && nothingAfter(QStringView(v).mid(runEnd))) {
+            out += run; // the mailbox itself: leave its address syntax as it is
+        } else {
+            out += addressHeader ? quotedName(run, inQuotes) : run;
+        }
         run.clear();
     };
     int last = 0;
@@ -200,6 +221,7 @@ QString decodeWords(const QByteArray &value, bool addressHeader)
         const QString between = v.mid(last, m.capturedStart() - last);
         // Whitespace between two encoded-words is dropped (RFC 2047 6.2).
         if (!(prevWasWord && between.trimmed().isEmpty())) {
+            runEnd = last;
             flushRun();
             out += decodeCharset(between.toLatin1(), "utf-8");
             inQuotes = quoteOpenAfter(between, inQuotes);
@@ -214,6 +236,7 @@ QString decodeWords(const QByteArray &value, bool addressHeader)
         last = m.capturedEnd();
         prevWasWord = true;
     }
+    runEnd = last;
     flushRun();
     out += decodeCharset(v.mid(last).toLatin1(), "utf-8");
     return out;

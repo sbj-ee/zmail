@@ -43,7 +43,13 @@ struct Body
 Body bodyFromFull(const QJsonObject &msg);
 
 // "Ada Lovelace <ada@example.org>" -> {"Ada Lovelace", "ada@example.org"}
+// The address is the one mail systems use: an address written inside the
+// display name ("PayPal <service@paypal.com>" <x@evil.example>) stays in the
+// name. The name comes back without its quotes and backslash escapes.
 QPair<QString, QString> splitAddress(const QString &header);
+// The reverse: name <address>, with the name quoted if it holds a character
+// (a comma, <, @, a quote ...) that would otherwise read as address syntax.
+QString formatAddress(const QString &name, const QString &address);
 
 // One person in an address header (From, To, Cc, Bcc), with where they are
 // written in the header text, so a click on the shown header can find them.

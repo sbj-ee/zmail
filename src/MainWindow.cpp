@@ -111,6 +111,7 @@
 #include <QUrl>
 #include <QHBoxLayout>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QStyle>
 
 using namespace zmail::ui;
@@ -356,6 +357,15 @@ QString esc(const QString &s)
     return s.toHtmlEscaped();
 }
 
+// "Doe, Jane <jane@example.com>" as people write it, but a name that itself
+// looks like an address is quoted, so it can't be taken for the real one.
+QString shownPerson(const QString &name, const QString &address)
+{
+    static const QRegularExpression addressLike(QStringLiteral("[<>@\"]"));
+    return name.contains(addressLike) ? zmail::MessageParser::formatAddress(name, address)
+                                      : QStringLiteral("%1 <%2>").arg(name, address);
+}
+
 } // namespace
 
 ViewMessage zmail::ui::detail::liveViewMessage(const zmail::CachedMessage &c, bool loading, const QString &error)
@@ -364,7 +374,7 @@ ViewMessage zmail::ui::detail::liveViewMessage(const zmail::CachedMessage &c, bo
     v.id = c.id;
     v.from = c.fromName.isEmpty() ? c.fromAddr
                                   : (c.fromAddr.isEmpty() ? c.fromName
-                                                          : QStringLiteral("%1 <%2>").arg(c.fromName, c.fromAddr));
+                                                          : shownPerson(c.fromName, c.fromAddr));
     v.to = c.to;
     v.cc = c.cc;
     v.subject = c.subject;

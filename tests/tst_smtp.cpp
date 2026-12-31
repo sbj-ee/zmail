@@ -6,12 +6,15 @@
 #include "core/ImapSyncEngine.h"
 #include "core/MailCache.h"
 #include "core/MailSession.h"
+#include "core/MessageParser.h"
+#include "core/MimeBuilder.h"
 #include "core/SmtpSender.h"
 #include "core/TokenStore.h"
 #include "mock/FakeImapServer.h"
 #include "mock/FakeSmtpServer.h"
 
 #include <QAction>
+#include <QRandomGenerator>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QStandardPaths>
@@ -121,6 +124,43 @@ private slots:
         QVERIFY(!d.contains("\r\r"));
         // Body lines that merely look like headers are left alone.
         QVERIFY(SmtpSender::dataPayload(mail("x", {}, "Bcc: not a header\r\n")).contains("Bcc: not a header"));
+    }
+
+    // Whatever the display names hold, SMTP delivers to exactly the people
+    // the message was addressed to: nobody dropped, nobody added.
+    void envelopeMatchesTheRecipients()
+    {
+        const auto envelope = [](const QString &to) {
+            OutgoingMessage m;
+            m.from = QStringLiteral("Demo User <demo.user@example.com>");
+            m.to = to;
+            m.text = QStringLiteral("x");
+            return SmtpSender::envelopeRecipients(MimeBuilder::build(m));
+        };
+        QCOMPARE(envelope(QStringLiteral("\"6\\\" Pipe Co\" <sales@example.com>, \"Carol\" <carol@example.com>, dave@example.com")),
+                 (QStringList{QStringLiteral("sales@example.com"), QStringLiteral("carol@example.com"), QStringLiteral("dave@example.com")}));
+        QCOMPARE(envelope(QStringLiteral("\"Bob \\\", hidden@evil.example, \\\"\" <bob@example.com>")),
+                 QStringList{QStringLiteral("bob@example.com")});
+
+        const QStringList bits{QStringLiteral("\""), QStringLiteral("\\"), QStringLiteral(","), QStringLiteral(";"), QStringLiteral("<"),
+                               QStringLiteral(">"), QStringLiteral("("), QStringLiteral(")"), QStringLiteral(" "), QStringLiteral(":"),
+                               QStringLiteral("x@evil.example"), QStringLiteral("Bob"), QString::fromUtf8("é")};
+        QRandomGenerator rng(20261231);
+        for (int i = 0; i < 3000; ++i) {
+            QStringList list;
+            QStringList want;
+            for (int n = 1 + int(rng.bounded(4)); n > 0; --n) {
+                QString name;
+                for (int k = int(rng.bounded(7)); k > 0; --k) {
+                    name += bits.at(rng.bounded(int(bits.size())));
+                }
+                want << QStringLiteral("p%1@example.com").arg(want.size());
+                list << MessageParser::formatAddress(name, want.last());
+            }
+            const QString to = list.join(QStringLiteral(", "));
+            const QStringList got = envelope(to);
+            QVERIFY2(got == want, qPrintable(QStringLiteral("case %1: %2 -> %3").arg(i).arg(to, got.join(QLatin1Char(' ')))));
+        }
     }
 
     void sendsOverSmtpAndShowsInSent()

@@ -1,5 +1,7 @@
 #include "RemoteImages.h"
 
+#include "core/MessageParser.h"
+
 #include <QRegularExpression>
 #include <QSettings>
 
@@ -84,9 +86,8 @@ void setBlockTrackers(bool on)
 
 QString senderAddress(const QString &from)
 {
-    static const QRegularExpression angle(QStringLiteral("<\\s*([^<>\\s]+@[^<>\\s]+)\\s*>"));
-    const auto m = angle.match(from);
-    QString a = m.hasMatch() ? m.captured(1) : from.trimmed();
+    // The address the mail really came from, never one inside the name.
+    QString a = zmail::MessageParser::splitAddress(from).second;
     if (a.startsWith(QLatin1String("mailto:"), Qt::CaseInsensitive)) {
         a = a.mid(7);
     }

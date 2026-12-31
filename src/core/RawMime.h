@@ -12,7 +12,8 @@ namespace zmail {
 // size}, parts[]) so MessageParser reads IMAP mail exactly as it reads API
 // mail. Bodies come back transfer-decoded (base64 / quoted-printable) and
 // base64url-encoded, as the API sends them; headers come back unfolded with
-// RFC 2047 encoded-words decoded, as the API sends them.
+// RFC 2047 encoded-words decoded, as the API sends them; in address headers a
+// decoded name holding address syntax ("<", ",", "@") is put in quotes.
 namespace RawMime {
 
 QJsonArray parseHeaders(const QByteArray &headerBlock);

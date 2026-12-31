@@ -712,6 +712,10 @@ private slots:
                  qMakePair(QStringLiteral("Raman, Priya"), QStringLiteral("priya@example.com")));
         QCOMPARE(MessageParser::splitAddress(QStringLiteral("bare@example.com")),
                  qMakePair(QStringLiteral("bare@example.com"), QStringLiteral("bare@example.com")));
+        QCOMPARE(MessageParser::splitAddress(QStringLiteral("\"John \\\"Johnny\\\" Doe\" <john@example.com>")),
+                 qMakePair(QStringLiteral("John \"Johnny\" Doe"), QStringLiteral("john@example.com")));
+        QCOMPARE(MessageParser::splitAddress(QStringLiteral("Ada <ada@example.com> (work)")),
+                 qMakePair(QStringLiteral("Ada"), QStringLiteral("ada@example.com")));
         const QByteArray latin1 = QByteArray("Caf\xe9");
         QJsonObject part{{QStringLiteral("mimeType"), QStringLiteral("text/plain")},
                          {QStringLiteral("headers"), QJsonArray{QJsonObject{{QStringLiteral("name"), QStringLiteral("Content-Type")},

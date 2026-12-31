@@ -9,6 +9,21 @@ published by `.github/workflows/release.yml` and signed with minisign (see
 status paragraph and on the
 [GitHub Releases](https://github.com/sbj-ee/zmail/releases) page.
 
+## 1.5.2 - 2026-12-31
+
+- Security: a sender could show someone else's address as their own by
+  putting it in the display name (`"PayPal <service@paypal.com>"
+  <someone@else.example>`), plain or encoded. zmail took the first address it
+  found, so the message header, replies, the remote-image allow-list and the
+  spoofing warning all used the fake one. It now uses the real address, and the
+  warning appears.
+- Security: with an app-password account, a display name holding a quote mark
+  (`6" Pipe Co`) could make zmail skip recipients, or deliver to an address
+  hidden in the name. The message now goes to exactly the people it is
+  addressed to.
+- Viewer: fixed a freeze on HTML mail with thousands of unclosed tags such as
+  `<title>`. Removing those elements now takes one pass over the message.
+
 ## 1.5.1 - 2026-12-23
 
 - Viewer: fixed a permanent freeze on opening some HTML mail. When a message

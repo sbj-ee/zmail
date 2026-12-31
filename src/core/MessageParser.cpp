@@ -10,6 +10,7 @@
 #include <QTextDocumentFragment>
 
 #include <algorithm>
+#include <tuple>
 
 namespace zmail::MessageParser {
 
@@ -100,69 +101,7 @@ QByteArray decodeBase64Url(const QString &data)
     return QByteArray::fromBase64(data.toLatin1(), QByteArray::Base64UrlEncoding);
 }
 
-QPair<QString, QString> splitAddress(const QString &h)
-{
-    static const QRegularExpression re(QStringLiteral("^\\s*\"?([^\"<]*?)\"?\\s*<([^>]+)>"));
-    const auto m = re.match(h);
-    if (m.hasMatch()) {
-        QString name = m.captured(1).trimmed();
-        const QString addr = m.captured(2).trimmed();
-        return {name.isEmpty() ? addr : name, addr};
-    }
-    const QString addr = h.trimmed();
-    return {addr, addr};
-}
-
-CachedMessage fromMetadata(const QJsonObject &msg)
-{
-    CachedMessage m;
-    m.id = msg.value(QStringLiteral("id")).toString();
-    m.threadId = msg.value(QStringLiteral("threadId")).toString();
-    m.historyId = msg.value(QStringLiteral("historyId")).toString().toLongLong();
-    m.internalDateMs = msg.value(QStringLiteral("internalDate")).toString().toLongLong();
-    m.snippet = QTextDocumentFragment::fromHtml(msg.value(QStringLiteral("snippet")).toString()).toPlainText();
-    m.size = msg.value(QStringLiteral("sizeEstimate")).toInteger();
-    for (const auto &l : msg.value(QStringLiteral("labelIds")).toArray()) {
-        m.labels.append(l.toString());
-    }
-    const QJsonObject payload = msg.value(QStringLiteral("payload")).toObject();
-    const QJsonArray headers = payload.value(QStringLiteral("headers")).toArray();
-    const auto from = splitAddress(header(headers, QStringLiteral("From")));
-    m.fromName = from.first;
-    m.fromAddr = from.second;
-    m.to = header(headers, QStringLiteral("To"));
-    m.cc = header(headers, QStringLiteral("Cc"));
-    m.replyTo = header(headers, QStringLiteral("Reply-To"));
-    m.messageIdHeader = header(headers, QStringLiteral("Message-ID")).trimmed();
-    m.references = header(headers, QStringLiteral("References")).simplified();
-    m.subject = header(headers, QStringLiteral("Subject"));
-    if (m.internalDateMs == 0) {
-        m.internalDateMs = QDateTime::fromString(header(headers, QStringLiteral("Date")), Qt::RFC2822Date).toMSecsSinceEpoch();
-    }
-    const QString ctype = header(headers, QStringLiteral("Content-Type")).toLower();
-    m.hasAttachment = ctype.startsWith(QLatin1String("multipart/mixed"));
-    return m;
-}
-
-Body bodyFromFull(const QJsonObject &msg)
-{
-    Body b;
-    const QJsonObject payload = msg.value(QStringLiteral("payload")).toObject();
-    walk(payload, b, 0);
-    const QJsonArray headers = payload.value(QStringLiteral("headers")).toArray();
-    b.listUnsubscribe = header(headers, QStringLiteral("List-Unsubscribe")).simplified();
-    b.listUnsubscribePost = header(headers, QStringLiteral("List-Unsubscribe-Post")).simplified();
-    b.authResults = Auth::topmostHeader(headers);
-    return b;
-}
-
 namespace {
-
-struct Piece
-{
-    int start = 0;
-    int end = 0;
-};
 
 QString unquoteName(QString name)
 {
@@ -218,6 +157,173 @@ QString stripComments(const QString &s)
     }
     return out;
 }
+
+// Where one person's <address> is in `s`: the indexes of its '<' and '>', or
+// {-1, -1}. A display name may hold a decoy ("PayPal <service@paypal.com>"
+// <x@evil.example>), quoted or, once encoded-words are decoded, not. The real
+// address comes last, so a '>' at the very end settles it, whatever the
+// quotes and parentheses before it do; otherwise it is the last pair outside
+// quotes.
+QPair<int, int> angleAddress(const QString &s)
+{
+    int end = int(s.size()) - 1;
+    while (end >= 0 && s.at(end).isSpace()) {
+        --end;
+    }
+    if (end >= 0 && s.at(end) == QLatin1Char('>')) {
+        const int lt = int(s.lastIndexOf(QLatin1Char('<'), end));
+        if (lt >= 0 && !QStringView(s).mid(lt + 1, end - lt - 1).trimmed().isEmpty()) {
+            return {lt, end};
+        }
+    }
+    QPair<int, int> found{-1, -1};
+    bool quoted = false;
+    int lt = -1;
+    for (int i = 0; i < s.size(); ++i) {
+        const QChar c = s.at(i);
+        if (c == QLatin1Char('\\') && quoted) {
+            ++i;
+        } else if (c == QLatin1Char('"')) {
+            quoted = !quoted;
+        } else if (!quoted && c == QLatin1Char('<')) {
+            lt = i;
+        } else if (!quoted && c == QLatin1Char('>') && lt >= 0) {
+            if (!QStringView(s).mid(lt + 1, i - lt - 1).trimmed().isEmpty()) {
+                found = {lt, i};
+            }
+            lt = -1;
+        }
+    }
+    return found;
+}
+
+} // namespace
+
+// A From header may list several mailboxes. Only the first one is read
+// here, so a later "..., PayPal <service@paypal.com>" can't become the
+// sender. Commas inside quotes, comments and angle brackets don't count.
+static QString firstMailbox(const QString &s)
+{
+    bool quoted = false;
+    int comment = 0;
+    int angle = 0;
+    for (int i = 0; i < s.size(); ++i) {
+        const QChar c = s.at(i);
+        if (c == QLatin1Char('\\') && (quoted || comment > 0)) {
+            ++i;
+        } else if (comment > 0) {
+            comment += c == QLatin1Char('(') ? 1 : c == QLatin1Char(')') ? -1 : 0;
+        } else if (c == QLatin1Char('"')) {
+            quoted = !quoted;
+        } else if (!quoted && c == QLatin1Char('(')) {
+            comment = 1;
+        } else if (!quoted && c == QLatin1Char('<')) {
+            ++angle;
+        } else if (!quoted && c == QLatin1Char('>')) {
+            angle = std::max(0, angle - 1);
+        } else if (!quoted && angle == 0 && c == QLatin1Char(',') &&
+                   (QStringView(s).left(i).contains(QLatin1Char('@')) || QStringView(s).left(i).contains(QLatin1Char('>')))) {
+            // A comma before any address is part of the name ("Doe, Jane <jane@example.com>").
+            return s.left(i);
+        }
+    }
+    return s;
+}
+
+QPair<QString, QString> splitAddress(const QString &h)
+{
+    QString text = firstMailbox(h).trimmed();
+    auto [lt, gt] = angleAddress(text);
+    if (lt < 0 || gt != text.size() - 1) {
+        // A comment after the address may hold a decoy too.
+        if (const QString plain = stripComments(text).trimmed(); !plain.isEmpty()) {
+            text = plain;
+            std::tie(lt, gt) = angleAddress(text);
+        }
+    }
+    if (lt >= 0) {
+        const QString addr = text.mid(lt + 1, gt - lt - 1).trimmed();
+        const QString name = unquoteName(text.left(lt));
+        return {name.isEmpty() ? addr : name, addr};
+    }
+    // No <address>: a bare address after a quoted name
+    // ("PayPal <service@paypal.com>" mallory@example.com) is the address.
+    const int sp = int(text.lastIndexOf(QLatin1Char(' ')));
+    if (sp > 0 && text.startsWith(QLatin1Char('"'))) {
+        const QString last = text.mid(sp + 1);
+        if (last.contains(QLatin1Char('@')) && !last.contains(QLatin1Char('"'))) {
+            const QString name = unquoteName(text.left(sp));
+            return {name.isEmpty() ? last : name, last};
+        }
+    }
+    return {text, text};
+}
+
+QString formatAddress(const QString &name, const QString &address)
+{
+    if (name.isEmpty() || name == address) {
+        return address;
+    }
+    static const QRegularExpression special(QStringLiteral("[()<>\\[\\]:;@\\\\,\"]"));
+    QString n = name;
+    if (n.contains(special)) {
+        n.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
+        n.replace(QLatin1Char('"'), QStringLiteral("\\\""));
+        n = QLatin1Char('"') + n + QLatin1Char('"');
+    }
+    return QStringLiteral("%1 <%2>").arg(n, address);
+}
+
+CachedMessage fromMetadata(const QJsonObject &msg)
+{
+    CachedMessage m;
+    m.id = msg.value(QStringLiteral("id")).toString();
+    m.threadId = msg.value(QStringLiteral("threadId")).toString();
+    m.historyId = msg.value(QStringLiteral("historyId")).toString().toLongLong();
+    m.internalDateMs = msg.value(QStringLiteral("internalDate")).toString().toLongLong();
+    m.snippet = QTextDocumentFragment::fromHtml(msg.value(QStringLiteral("snippet")).toString()).toPlainText();
+    m.size = msg.value(QStringLiteral("sizeEstimate")).toInteger();
+    for (const auto &l : msg.value(QStringLiteral("labelIds")).toArray()) {
+        m.labels.append(l.toString());
+    }
+    const QJsonObject payload = msg.value(QStringLiteral("payload")).toObject();
+    const QJsonArray headers = payload.value(QStringLiteral("headers")).toArray();
+    const auto from = splitAddress(header(headers, QStringLiteral("From")));
+    m.fromName = from.first;
+    m.fromAddr = from.second;
+    m.to = header(headers, QStringLiteral("To"));
+    m.cc = header(headers, QStringLiteral("Cc"));
+    m.replyTo = header(headers, QStringLiteral("Reply-To"));
+    m.messageIdHeader = header(headers, QStringLiteral("Message-ID")).trimmed();
+    m.references = header(headers, QStringLiteral("References")).simplified();
+    m.subject = header(headers, QStringLiteral("Subject"));
+    if (m.internalDateMs == 0) {
+        m.internalDateMs = QDateTime::fromString(header(headers, QStringLiteral("Date")), Qt::RFC2822Date).toMSecsSinceEpoch();
+    }
+    const QString ctype = header(headers, QStringLiteral("Content-Type")).toLower();
+    m.hasAttachment = ctype.startsWith(QLatin1String("multipart/mixed"));
+    return m;
+}
+
+Body bodyFromFull(const QJsonObject &msg)
+{
+    Body b;
+    const QJsonObject payload = msg.value(QStringLiteral("payload")).toObject();
+    walk(payload, b, 0);
+    const QJsonArray headers = payload.value(QStringLiteral("headers")).toArray();
+    b.listUnsubscribe = header(headers, QStringLiteral("List-Unsubscribe")).simplified();
+    b.listUnsubscribePost = header(headers, QStringLiteral("List-Unsubscribe-Post")).simplified();
+    b.authResults = Auth::topmostHeader(headers);
+    return b;
+}
+
+namespace {
+
+struct Piece
+{
+    int start = 0;
+    int end = 0;
+};
 
 // Index of the ':' that starts a group ("Friends: ..."), or -1.
 int groupColon(const QString &s)
@@ -313,9 +419,8 @@ QList<HeaderAddress> parseAddressList(const QString &header)
         HeaderAddress a;
         a.start = p.start;
         a.end = p.end;
-        const int lt = text.indexOf(QLatin1Char('<'));
-        const int gt = lt >= 0 ? text.indexOf(QLatin1Char('>'), lt + 1) : -1;
-        if (lt >= 0 && gt > lt) {
+        const auto [lt, gt] = angleAddress(text);
+        if (lt >= 0) {
             a.email = text.mid(lt + 1, gt - lt - 1).trimmed();
             a.name = unquoteName(text.left(lt));
             if (a.name == a.email) {

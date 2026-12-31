@@ -378,6 +378,21 @@ private slots:
         QCOMPARE(html::sanitize(QStringLiteral("before<script>alert(1)")), QStringLiteral("before"));
     }
 
+    // Elements that go with their contents, and what counts as their end tag.
+    void removedElementsTakeTheirContent()
+    {
+        const auto same = [](const char *in, const char *out) {
+            QCOMPARE(html::sanitize(QString::fromLatin1(in)), QString::fromLatin1(out));
+        };
+        same("a<title>x</title>b", "ab");
+        same("a<TITLE lang='en'>x</Title \n>b", "ab");
+        same("a<svg><b>x</b></svg>b<svg/>c</svg>d", "abd");
+        same("a<title>x</titles></title>b", "ab");
+        same("a<style>x</script></style>b", "ab");
+        same("<header>kept</header>", "<header>kept</header>"); // not <head>
+        same("a<title>kept", "akept");         // never closed: only the tag goes
+    }
+
     // The regular expressions must stay linear on adversarial input.
     void pathologicalInputFinishesQuickly()
     {
@@ -388,6 +403,10 @@ private slots:
             QStringLiteral("<a ") + QStringLiteral("x=\"y\" ").repeated(20'000) + QLatin1Char('>'),
             QStringLiteral("<div style=\"") + QStringLiteral("url(").repeated(30'000) + QStringLiteral("\">"),
             QStringLiteral("<img src='") + QString(300'000, QLatin1Char('a')),
+            QStringLiteral("<title>").repeated(80'000),
+            QStringLiteral("<svg ").repeated(80'000),
+            QStringLiteral("<form><math><head>").repeated(30'000),
+            QStringLiteral("<title></title").repeated(40'000),
         };
         for (const QString &in : inputs) {
             QElapsedTimer t;

@@ -105,7 +105,7 @@ ComposeDraft make(Kind kind, const CachedMessage &o, const QString &self)
     const QString selfLc = self.trimmed().toLower();
     const bool fromMe = o.fromAddr.toLower() == selfLc;
     // Replying to my own sent message goes to its original recipients.
-    const QString primary = fromMe ? o.to : (o.replyTo.isEmpty() ? formatPerson(o.fromName, o.fromAddr) : o.replyTo);
+    const QString primary = fromMe ? o.to : (o.replyTo.isEmpty() ? MessageParser::formatAddress(o.fromName, o.fromAddr) : o.replyTo);
     QSet<QString> seen{selfLc};
     auto keep = [&seen](const QString &list) {
         QStringList out;

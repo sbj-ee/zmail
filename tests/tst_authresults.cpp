@@ -6,7 +6,11 @@
 #include "core/AuthResults.h"
 #include "core/MailCache.h"
 #include "core/MessageParser.h"
+#include "core/MimeBuilder.h"
 #include "core/RawMime.h"
+#include "core/ReplyBuilder.h"
+#include "core/SmtpSender.h"
+#include "ui/RemoteImages.h"
 
 #include <QJsonArray>
 #include <QJsonObject>
@@ -121,6 +125,41 @@ private slots:
         QFETCH(QString, addr);
         QFETCH(bool, mismatch);
         QCOMPARE(Auth::displayNameMismatch(name, addr), mismatch);
+    }
+
+    // An address inside the display name is not the sender's address.
+    void addressInNameIsNotTheSender_data()
+    {
+        QTest::addColumn<QByteArray>("from");
+        const QByteArray decoy = "PayPal <service@paypal.example>";
+        QTest::newRow("quoted") << QByteArray("\"" + decoy + "\" <mallory@evil.example>");
+        QTest::newRow("unquoted") << QByteArray(decoy + " <mallory@evil.example>");
+        QTest::newRow("escaped quote") << QByteArray("\"\\\"" + decoy + "\" <mallory@evil.example>");
+        QTest::newRow("base64 word") << QByteArray("=?utf-8?B?" + decoy.toBase64() + "?= <mallory@evil.example>");
+        QTest::newRow("q word") << QByteArray("=?utf-8?Q?PayPal_=3Cservice=40paypal.example=3E?= <mallory@evil.example>");
+        QTest::newRow("quote in word") << QByteArray("=?utf-8?Q?=22PayPal_=3Cservice=40paypal.example=3E?= <mallory@evil.example>");
+        QTest::newRow("word in quotes") << QByteArray("\"=?utf-8?B?" + decoy.toBase64() + "?=\" <mallory@evil.example>");
+        QTest::newRow("comment after") << QByteArray("PayPal service@paypal.example <mallory@evil.example> (" + decoy + ")");
+    }
+    void addressInNameIsNotTheSender()
+    {
+        QFETCH(QByteArray, from);
+        QJsonObject json;
+        json.insert(QStringLiteral("id"), QStringLiteral("m1"));
+        json.insert(QStringLiteral("payload"), RawMime::toGmailPayload("From: " + from + "\r\nTo: me@example.org\r\n\r\nHi\r\n"));
+        const CachedMessage c = MessageParser::fromMetadata(json);
+        const QString real = QStringLiteral("mallory@evil.example");
+        QCOMPARE(c.fromAddr, real);
+
+        const ui::ViewMessage v = ui::detail::liveViewMessage(c, false, {});
+        QVERIFY(!v.warning.isEmpty());
+        QCOMPARE(ui::RemoteImages::senderAddress(v.from), real);
+        const auto shown = MessageParser::parseAddressList(v.from);
+        QCOMPARE(shown.size(), 1);
+        QCOMPARE(shown.first().email, real);
+
+        const ComposeDraft reply = ReplyBuilder::make(ReplyBuilder::Kind::Reply, c, QStringLiteral("me@example.org"));
+        QCOMPARE(SmtpSender::envelopeRecipients("To: " + MimeBuilder::encodeAddressList(reply.to) + "\r\n\r\n"), QStringList{real});
     }
 
     void bannerEscapesName()

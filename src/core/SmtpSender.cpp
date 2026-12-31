@@ -3,6 +3,7 @@
 #include "ImapSyncEngine.h"
 #include "Limits.h"
 #include "Log.h"
+#include "MessageParser.h"
 #include "MimeBuilder.h"
 #include "ServerLimits.h"
 
@@ -40,41 +41,19 @@ QList<QPair<QByteArray, QByteArray>> headers(const QByteArray &mime)
     return out;
 }
 
-// "A <a@x>, \"B, Jr\" <b@y>, c@z" -> a@x, b@y, c@z
+// "A <a@x>, \"B, Jr\" <b@y>, c@z" -> a@x, b@y, c@z. Read with the same
+// functions that wrote the header (MimeBuilder), so the envelope can't name
+// other people than the message does, whatever a display name holds.
 QStringList addresses(const QByteArray &value)
 {
     QStringList out;
-    QByteArray cur;
-    bool quoted = false;
-    int angle = 0;
-    auto flush = [&] {
-        // Control characters (a CR/LF would end the RCPT TO line and start a command) never get this far.
-        const QString part = MimeBuilder::stripControl(QString::fromUtf8(cur)).trimmed();
-        cur.clear();
-        if (part.isEmpty()) {
-            return;
-        }
-        const int lt = part.lastIndexOf(QLatin1Char('<'));
-        const int gt = part.lastIndexOf(QLatin1Char('>'));
-        const QString addr = lt >= 0 && gt > lt ? part.mid(lt + 1, gt - lt - 1).trimmed() : part;
+    // Control characters (a CR/LF would end the RCPT TO line and start a command) never get this far.
+    for (const QString &one : MimeBuilder::splitAddresses(MimeBuilder::stripControl(QString::fromUtf8(value)))) {
+        const QString addr = MessageParser::splitAddress(one).second;
         if (addr.contains(QLatin1Char('@'))) {
             out.append(addr);
         }
-    };
-    for (const char c : value) {
-        if (c == '"') {
-            quoted = !quoted;
-        } else if (!quoted && c == '<') {
-            ++angle;
-        } else if (!quoted && c == '>') {
-            angle = std::max(0, angle - 1);
-        } else if (!quoted && angle == 0 && (c == ',' || c == ';')) {
-            flush();
-            continue;
-        }
-        cur += c;
     }
-    flush();
     return out;
 }
 

@@ -193,6 +193,68 @@ QString filterTag(const QString &name, const QString &attrs, bool keepRemote, in
     return out + QLatin1Char('>');
 }
 
+// Drops these elements with everything in them, from <name to the next
+// </name>. One pass over the text: a regular expression looked for the end
+// tag again from every start tag, so a few hundred KB of "<title>" without
+// one took minutes. Once a name has no end tag left, it isn't looked for again.
+QString removePaired(const QString &s)
+{
+    struct Element
+    {
+        QString name;
+        bool ends = true; // there may be an end tag further on
+    };
+    QList<Element> elements;
+    for (const char *n : {"script", "style", "iframe", "object", "embed", "form", "textarea", "select", "button",
+                          "noscript", "template", "svg", "math", "head", "title"}) {
+        elements.append({QString::fromLatin1(n)});
+    }
+    const auto isWord = [](QChar c) {
+        const char16_t u = c.unicode();
+        return (u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z') || (u >= '0' && u <= '9') || u == '_';
+    };
+    // Past the '>' of the next </name>, or -1.
+    const auto endOf = [&s](const QString &name, qsizetype from) -> qsizetype {
+        const QString tag = QStringLiteral("</") + name;
+        for (qsizetype at = s.indexOf(tag, from, Qt::CaseInsensitive); at >= 0;) {
+            qsizetype p = at + tag.size();
+            while (p < s.size() && s.at(p).isSpace()) {
+                ++p;
+            }
+            if (p < s.size() && s.at(p) == QLatin1Char('>')) {
+                return p + 1;
+            }
+            at = s.indexOf(tag, p, Qt::CaseInsensitive);
+        }
+        return -1;
+    };
+    QString out;
+    out.reserve(s.size());
+    qsizetype kept = 0; // everything before this is in `out` or dropped
+    qsizetype lt = s.indexOf(QLatin1Char('<'));
+    while (lt >= 0) {
+        qsizetype next = lt + 1;
+        for (Element &e : elements) {
+            const qsizetype after = lt + 1 + e.name.size();
+            if (!e.ends || QStringView(s).mid(lt + 1, e.name.size()).compare(e.name, Qt::CaseInsensitive) != 0 ||
+                (after < s.size() && isWord(s.at(after)))) {
+                continue;
+            }
+            const qsizetype end = endOf(e.name, after);
+            if (end < 0) {
+                e.ends = false;
+            } else {
+                out += QStringView(s).mid(kept, lt - kept);
+                kept = next = end;
+            }
+            break;
+        }
+        lt = s.indexOf(QLatin1Char('<'), next);
+    }
+    out += QStringView(s).mid(kept);
+    return out;
+}
+
 QString filterTags(const QString &s, bool keepRemote, int *remoteImages)
 {
     // Quoted values may contain '>'; the tag ends at the first '>' outside quotes.
@@ -254,10 +316,7 @@ QString sanitize(const QString &html, int *blockedImages, bool keepRemoteImages)
     // Qt's parser skips white space after it and would read "< img ..." as a tag.
     static const RE strayLt(QStringLiteral("<(?![a-zA-Z/!?])"));
     s.replace(strayLt, QStringLiteral("&lt;"));
-    static const RE paired(
-        QStringLiteral("<(script|style|iframe|object|embed|form|textarea|select|button|noscript|template|svg|math|head|title)\\b.*?</\\1\\s*>"),
-        kOpts);
-    s.remove(paired);
+    s = removePaired(s);
     // Stray end tags of the elements that are dropped (their start tags go in
     // filterTags(), which reads attributes the way a parser does).
     static const RE endTags(

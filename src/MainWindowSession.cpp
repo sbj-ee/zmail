@@ -20,6 +20,7 @@
 #include "ui/ContactsWindow.h"
 #include "ui/Flags.h"
 #include "core/ContactStore.h"
+#include "core/MimeBuilder.h"
 #include "ui/NewMailSound.h"
 #include "ui/SoundDialog.h"
 #include "ui/SafeHtmlView.h"
@@ -315,7 +316,7 @@ void MainWindow::reloadFromCache()
             }
         }
         if (sent && !c.labels.contains(QStringLiteral("INBOX"))) {
-            const auto to = zmail::MessageParser::splitAddress(c.to.section(QLatin1Char(','), 0, 0));
+            const auto to = zmail::MessageParser::splitAddress(zmail::MimeBuilder::splitAddresses(c.to).value(0));
             m.who = to.first;
             m.address = to.second;
         } else {
@@ -351,7 +352,7 @@ void MainWindow::reloadFromCache()
         MailItem m;
         m.id = QStringLiteral("queued:%1").arg(q.id);
         m.status = MailStatus::Queued;
-        const auto first = zmail::MessageParser::splitAddress(q.to.section(QLatin1Char(','), 0, 0));
+        const auto first = zmail::MessageParser::splitAddress(zmail::MimeBuilder::splitAddresses(q.to).value(0));
         m.who = first.first.isEmpty() ? first.second : first.first;
         m.address = first.second;
         m.to = q.to;

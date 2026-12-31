@@ -152,11 +152,46 @@ QByteArray decodeQuotedPrintable(const QByteArray &in, bool headerQ)
     return out;
 }
 
-QString decodeEncodedWords(const QByteArray &value)
+namespace {
+
+// Is a quoted string open at the end of `text`, given whether one was at its start?
+bool quoteOpenAfter(const QString &text, bool open)
+{
+    for (int i = 0; i < text.size(); ++i) {
+        if (text.at(i) == QLatin1Char('\\') && open) {
+            ++i;
+        } else if (text.at(i) == QLatin1Char('"')) {
+            open = !open;
+        }
+    }
+    return open;
+}
+
+// A decoded name as it may stand in an address header: a comma, <, @ or
+// quote that was encoded is part of the name, not address syntax.
+QString quotedName(const QString &name, bool insideQuotes)
+{
+    static const QRegularExpression special(QStringLiteral("[()<>\\[\\]:;@\\\\,\"]"));
+    if (!name.contains(special)) {
+        return name;
+    }
+    QString q = name;
+    q.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
+    q.replace(QLatin1Char('"'), QStringLiteral("\\\""));
+    return insideQuotes ? q : QLatin1Char('"') + q + QLatin1Char('"');
+}
+
+QString decodeWords(const QByteArray &value, bool addressHeader)
 {
     static const QRegularExpression re(QStringLiteral(R"(=\?([^?\s]+)\?([bBqQ])\?([^?\s]*)\?=)"));
     const QString v = QString::fromLatin1(value);
     QString out;
+    QString run; // adjacent encoded-words, which make one text
+    bool inQuotes = false;
+    const auto flushRun = [&] {
+        out += addressHeader ? quotedName(run, inQuotes) : run;
+        run.clear();
+    };
     int last = 0;
     bool prevWasWord = false;
     auto it = re.globalMatch(v);
@@ -165,7 +200,9 @@ QString decodeEncodedWords(const QByteArray &value)
         const QString between = v.mid(last, m.capturedStart() - last);
         // Whitespace between two encoded-words is dropped (RFC 2047 6.2).
         if (!(prevWasWord && between.trimmed().isEmpty())) {
+            flushRun();
             out += decodeCharset(between.toLatin1(), "utf-8");
+            inQuotes = quoteOpenAfter(between, inQuotes);
         }
         QByteArray charset = m.captured(1).toLatin1();
         charset = charset.left(charset.indexOf('*') >= 0 ? charset.indexOf('*') : charset.size());
@@ -173,12 +210,26 @@ QString decodeEncodedWords(const QByteArray &value)
         const QByteArray bytes = m.captured(2).compare(QLatin1String("b"), Qt::CaseInsensitive) == 0
             ? QByteArray::fromBase64(text)
             : decodeQuotedPrintable(text, true);
-        out += decodeCharset(bytes, charset);
+        run += decodeCharset(bytes, charset);
         last = m.capturedEnd();
         prevWasWord = true;
     }
+    flushRun();
     out += decodeCharset(v.mid(last).toLatin1(), "utf-8");
     return out;
+}
+
+bool isAddressHeader(const QByteArray &name)
+{
+    static const QList<QByteArray> names{"from", "sender", "reply-to", "to", "cc", "bcc"};
+    return names.contains(name.trimmed().toLower());
+}
+
+} // namespace
+
+QString decodeEncodedWords(const QByteArray &value)
+{
+    return decodeWords(value, false);
 }
 
 QJsonArray parseHeaders(const QByteArray &headerBlock)
@@ -189,7 +240,7 @@ QJsonArray parseHeaders(const QByteArray &headerBlock)
     auto flush = [&] {
         if (!name.isEmpty()) {
             out.append(QJsonObject{{QStringLiteral("name"), QString::fromLatin1(name.trimmed())},
-                                   {QStringLiteral("value"), decodeEncodedWords(value.trimmed())}});
+                                   {QStringLiteral("value"), decodeWords(value.trimmed(), isAddressHeader(name))}});
         }
         name.clear();
         value.clear();
